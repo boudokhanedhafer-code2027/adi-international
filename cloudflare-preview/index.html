@@ -173,12 +173,13 @@ function safeLandsatAssetUrl(value){
 async function inspectLandsatScene(index){
  const f=(window.adiLandsatFeatures||[])[index];if(!f)return;
  const target=$('sceneAssets'+index),assets=f.assets||{},required=['red','nir08','swir16','qa_pixel'];
- const missing=required.filter(k=>!assets[k]?.href||!String(assets[k].href).startsWith('https://landsateuwest.blob.core.windows.net/'));
+ f._unsignedAssets=f._unsignedAssets||Object.fromEntries(required.map(k=>[k,assets[k]?.href||'']));
+ const missing=required.filter(k=>!f._unsignedAssets[k]||!String(f._unsignedAssets[k]).startsWith('https://landsateuwest.blob.core.windows.net/'));
  if(missing.length){target.textContent='Ressources requises absentes : '+missing.join(', ');return}
  target.textContent='Signature temporaire en lecture seule des quatre GeoTIFF…';
  $('analyzeLandsat').disabled=true;
  try{
-  const response=await fetch('/api/landsat-sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:Object.fromEntries(required.map(k=>[k,assets[k].href]))})});
+  const response=await fetch('/api/landsat-sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:f._unsignedAssets})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
   for(const key of required)f.assets[key].href=data.assets[key].href;
