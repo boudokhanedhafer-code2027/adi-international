@@ -1,25 +1,38 @@
-# ADI WATER LEAK FINDER — Cloudflare Pages preview
+# ADI WATER LEAK FINDER — déploiement Cloudflare isolé
 
-Cette copie est isolée dans `cloudflare-preview/` et ne modifie ni le site commercial, ni la version Netlify en production.
+## Séparation des projets
 
-## Déploiement de prévisualisation
+- ADI INTERNATIONAL reste sur la branche `main` et conserve son hébergement actuel.
+- WATER LEAK FINDER est isolé dans le dossier `cloudflare-preview/` et la branche `cloudflare-water-leak-safety`.
+- Ne pas connecter le Worker de production ADI INTERNATIONAL à ce dossier.
+- Ne pas remplacer ni modifier le site Netlify d'ADI INTERNATIONAL.
 
-Dans Cloudflare Pages, connecter le dépôt GitHub `boudokhanedhafer-code2027/adi-international`, sélectionner la branche `cloudflare-pages-preview`, définir le répertoire racine / répertoire de sortie sur `cloudflare-preview`, sans commande de build. Les Pages Functions sont dans `cloudflare-preview/functions/api/` et exposent :
+## Déploiement recommandé
 
-- `POST /api/landsat-search` : recherche STAC dans la collection `landsat-c2-l2` de Microsoft Planetary Computer.
-- `POST /api/landsat-sign` : signature SAS temporaire en lecture seule des quatre bandes requises.
+Ce projet utilise les conventions **Cloudflare Pages Functions** (`functions/api/`). Il doit être créé comme un **nouveau projet Cloudflare Pages**, distinct du Worker `adi-water-leak-finder` actuellement configuré en assets statiques.
+
+Dans Cloudflare :
+1. Workers & Pages → Create application → Pages → Connect to Git.
+2. Sélectionner le dépôt `boudokhanedhafer-code2027/adi-international`.
+3. Choisir la branche `cloudflare-water-leak-safety`.
+4. Définir le répertoire racine sur `cloudflare-preview`.
+5. Laisser la commande de build vide et définir le répertoire de sortie sur `.` si Cloudflare demande un répertoire de sortie.
+6. Créer un nouveau projet Pages avec un nom distinct, par exemple `adi-water-leak-finder-pages`.
+
+Ne pas modifier le projet Worker existant pendant cette création. Le nouveau projet Pages recevra sa propre URL `*.pages.dev`.
+
+## API
+
+- `POST /api/landsat-search` : recherche STAC dans Landsat Collection 2 Level-2 via Microsoft Planetary Computer.
+- `POST /api/landsat-sign` : signature temporaire en lecture seule des cinq ressources nécessaires.
 - `HEAD /api/landsat-asset?url=...` et `GET` avec en-tête Range : relais limité aux GeoTIFF signés hébergés sur Azure Blob.
 
-## Accès aux données Landsat
+## Données et limites
 
-La prévisualisation V6.1 utilise le catalogue public Microsoft Planetary Computer au lieu du relais de fichiers USGS qui renvoyait des pages HTML/HTTP 200 au lieu de plages GeoTIFF HTTP 206. Le service de signature Microsoft délivre des URL SAS temporaires en lecture seule ; aucun identifiant ni token USGS n'est stocké dans le dépôt. Les données sont annoncées comme gratuites, avec des limites de service et des conditions d'utilisation à respecter. La signature est renouvelée lorsque l'utilisateur examine à nouveau une scène.
+La recherche utilise le catalogue public Microsoft Planetary Computer. Les URL SAS sont temporaires et en lecture seule. Aucun secret USGS, achat ou abonnement n'est ajouté au dépôt.
 
-Les URL signées sont limitées au compte `landsateuwest.blob.core.windows.net`, au conteneur `landsat-c2` et au chemin des GeoTIFF Landsat Collection 2 Level-2. Le relais vérifie la signature TIFF et chaque `Content-Range` avant de transmettre des octets au navigateur.
+Les 100 lignes V5.7 sont des données de démonstration, pas des observations satellite. NDVI/NDMI décrivent la surface et ne prouvent pas une fuite souterraine. Une lecture GeoTIFF réussie et une validation de terrain restent nécessaires avant toute conclusion.
 
-## Vérifications et limites
+## Règle de sécurité de déploiement
 
-- La version Netlify reste inchangée ; ne pas basculer le domaine principal.
-- Le code est une adaptation initiale des fonctions Netlify vers l'API Cloudflare Pages Functions. Il doit être déployé et testé sur une URL de prévisualisation avant toute migration.
-- Aucun résultat de pixels n'est considéré comme validé tant qu'une lecture GeoTIFF réussie ne l'a pas confirmé.
-- Les 100 lignes V5.7 sont des données de démonstration. NDVI/NDMI décrivent la surface et ne prouvent pas une fuite souterraine.
-- Aucun secret, achat ou abonnement n'est ajouté.
+Le Worker de production actuellement relié à la mauvaise racine peut continuer d'afficher ADI INTERNATIONAL. Ne pas le redéployer. Créer le nouveau projet Pages séparément, vérifier son URL et ses API, puis seulement envisager de désactiver l'ancien Worker WATER LEAK FINDER après confirmation explicite.
