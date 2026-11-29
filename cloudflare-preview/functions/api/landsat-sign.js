@@ -39,6 +39,6 @@ export async function onRequestPost({request}){
   }
 }
 export async function onRequest({request}){
-  if(request.method==="OPTIONS") return json({},204);
+  if(request.method==="OPTIONS") return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type"}});
   return json({error:"Méthode non autorisée. Utilise POST."},405);
 }
