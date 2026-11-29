@@ -79,7 +79,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 
   <h2 class="section-title">Analyse raster — V6.1 expérimentale</h2>
   <section class="card">
-    <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour les bandes B4, B5, B6 et QA_PIXEL. L'échantillonnage vise au maximum 64 × 64 cellules par bande. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
+    <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour les bandes B4, B5, B6, QA_PIXEL et QA_RADSAT. Lecture aux pixels natifs ; les emprises de plus de 4 096 pixels sont refusées, sans rééchantillonnage. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
     <div class="toolbar"><button id="analyzeLandsat" type="button" disabled>Analyser les pixels de la scène sélectionnée</button><span id="rasterSelection" class="status">Aucune scène sélectionnée.</span></div>
     <div id="rasterStatus" class="landsat-status">En attente d'une scène Landsat avec les bandes requises.</div>
     <div id="rasterResults" class="stats-wrap"></div>
@@ -172,11 +172,11 @@ function safeLandsatAssetUrl(value){
 }
 async function inspectLandsatScene(index){
  const f=(window.adiLandsatFeatures||[])[index];if(!f)return;
- const target=$('sceneAssets'+index),assets=f.assets||{},required=['red','nir08','swir16','qa_pixel'];
+ const target=$('sceneAssets'+index),assets=f.assets||{},required=['red','nir08','swir16','qa_pixel','qa_radsat'];
  f._unsignedAssets=f._unsignedAssets||Object.fromEntries(required.map(k=>[k,assets[k]?.href||'']));
  const missing=required.filter(k=>!f._unsignedAssets[k]||!String(f._unsignedAssets[k]).startsWith('https://landsateuwest.blob.core.windows.net/'));
  if(missing.length){target.textContent='Ressources requises absentes : '+missing.join(', ');return}
- target.textContent='Signature temporaire en lecture seule des quatre GeoTIFF…';
+ target.textContent='Signature temporaire en lecture seule des cinq GeoTIFF…';
  $('analyzeLandsat').disabled=true;
  try{
   const response=await fetch('/api/landsat-sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:f._unsignedAssets})});
@@ -187,7 +187,7 @@ async function inspectLandsatScene(index){
   $('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — ressources signées et prêtes';
   $('analyzeLandsat').disabled=false;
   const entries=required.map(k=>[k,f.assets[k]]);
-  target.innerHTML='<strong>Quatre ressources raster signées temporairement :</strong><ul>'+entries.map(([k,v])=>{
+  target.innerHTML='<strong>Cinq ressources raster signées temporairement :</strong><ul>'+entries.map(([k,v])=>{
    const safeHref=safeLandsatAssetUrl(v.href);
    return '<li><strong>'+safeText(k)+'</strong> — '+safeText(v.title||k)+' : <a target="_blank" rel="noopener noreferrer" href="'+safeText(safeHref)+'">ouvrir la ressource</a></li>';
   }).join('')+'</ul><p class="small-note">Accès en lecture seule, temporaire et limité aux fichiers de cette scène. La signature est renouvelable en sélectionnant à nouveau la scène si elle expire.</p>';
@@ -244,8 +244,11 @@ function ensureProj4Definition(crs,proj4){
 function makeWindow(image,bbox,proj4,crs){
  ensureProj4Definition(crs,proj4);
  const [west,south,east,north]=bbox;
- const pts=[[west,south],[west,north],[east,south],[east,north]].map(p=>proj4('EPSG:4326',crs,p));
- const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+ // Densification des côtés pour limiter les erreurs de projection aux coins.
+ const pts=[],steps=32;
+ for(let i=0;i<=steps;i++){const t=i/steps;pts.push([west+(east-west)*t,south],[west+(east-west)*t,north],[west,south+(north-south)*t],[east,south+(north-south)*t]);}
+ const projected=pts.map(p=>proj4('EPSG:4326',crs,p));
+ const xs=projected.map(p=>p[0]),ys=projected.map(p=>p[1]);
  const [minX,minY,maxX,maxY]=image.getBoundingBox();
  const left=Math.max(0,Math.floor((Math.min(...xs)-minX)/(maxX-minX)*image.getWidth()));
  const right=Math.min(image.getWidth(),Math.ceil((Math.max(...xs)-minX)/(maxX-minX)*image.getWidth()));
@@ -276,17 +279,20 @@ async function readBand(GeoTIFF,href,bbox,proj4){
  const image=await tiff.getImage();
  const nativeCrs=imageCrs(image);
  const window=makeWindow(image,bbox,proj4,nativeCrs);
- const rasters=await image.readRasters({window,width:64,height:64,interleave:false});
+ const pixelCount=(window[2]-window[0])*(window[3]-window[1]);
+ if(!Number.isSafeInteger(pixelCount)||pixelCount<=0)throw new Error('Fenêtre raster native invalide.');
+ if(pixelCount>4096)throw new Error('Emprise trop grande : '+pixelCount+' pixels natifs, maximum 4096. Réduis la demi-largeur de la zone. Aucun rééchantillonnage ne sera effectué.');
+ const rasters=await image.readRasters({window,interleave:false});
  const values=rasters[0];
- if(!values||values.length!==64*64)throw new Error('Échantillon GeoTIFF incomplet : 4096 cellules attendues, '+(values?.length??0)+' reçues.');
- return {values,crs:nativeCrs,bbox:image.getBoundingBox(),window,imageWidth:image.getWidth(),imageHeight:image.getHeight(),origin:image.getOrigin(),resolution:image.getResolution()};
+ if(!values||values.length!==pixelCount)throw new Error('Lecture GeoTIFF native incomplète : '+pixelCount+' cellules attendues, '+(values?.length??0)+' reçues.');
+ return {values,crs:nativeCrs,bbox:image.getBoundingBox(),window,pixelCount,imageWidth:image.getWidth(),imageHeight:image.getHeight(),origin:image.getOrigin(),resolution:image.getResolution()};
 }
 rasterButton.addEventListener('click',async()=>{
  const index=window.adiSelectedLandsatIndex;
  const feature=(window.adiLandsatFeatures||[])[index];
  if(!feature){rasterStatus.textContent='Sélectionne d’abord une scène Landsat.';return}
  const assets=feature.assets||{};
- const required=['red','nir08','swir16','qa_pixel'];
+ const required=['red','nir08','swir16','qa_pixel','qa_radsat'];
  const missing=required.filter(k=>!assets[k]?.href||!safeLandsatAssetUrl(assets[k].href));
  if(missing.length){rasterStatus.textContent='Analyse impossible : ressources absentes — '+missing.join(', ')+'.';return}
  const latText=document.getElementById('pilotLat').value.trim(),lonText=document.getElementById('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),size=Number(document.getElementById('pilotSize').value);
@@ -306,41 +312,47 @@ rasterButton.addEventListener('click',async()=>{
   rasterStage='test HEAD/Range du relais Cloudflare Pages sur la bande B4';
   rasterStatus.textContent='Test du relais Cloudflare Pages HTTP sur la bande B4…';
   const probe=await probeAsset(assets.red.href);
-  rasterStage='lecture des bandes GeoTIFF B4, B5, B6 et QA_PIXEL';
-  rasterStatus.textContent='Relais accessible (taille '+probe.total+' octets ; '+probe.contentRange+'). Lecture des bandes B4, B5, B6 et QA_PIXEL…';
-  const [red,nir,swir,qa]=await Promise.all([
+  rasterStage='lecture native des cinq bandes GeoTIFF';
+  rasterStatus.textContent='Relais accessible (taille '+probe.total+' octets ; '+probe.contentRange+'). Lecture native de B4, B5, B6, QA_PIXEL et QA_RADSAT…';
+  const [red,nir,swir,qa,qaRadsat]=await Promise.all([
    readBand(GeoTIFF,assets.red.href,bbox,proj4),
    readBand(GeoTIFF,assets.nir08.href,bbox,proj4),
    readBand(GeoTIFF,assets.swir16.href,bbox,proj4),
-   readBand(GeoTIFF,assets.qa_pixel.href,bbox,proj4)
+   readBand(GeoTIFF,assets.qa_pixel.href,bbox,proj4),
+   readBand(GeoTIFF,assets.qa_radsat.href,bbox,proj4)
   ]);
   rasterStage='calcul des indices NDVI/NDMI et contrôle qualité';
-  const bands=[red,nir,swir,qa],reference=red;
+  const bands=[red,nir,swir,qa,qaRadsat],reference=red;
   const sameArray=(a,b,tolerance=0)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>Number.isFinite(v)&&Number.isFinite(b[i])&&Math.abs(v-b[i])<=tolerance);
   if(bands.some(b=>b.crs!==reference.crs||b.values.length!==reference.values.length||b.imageWidth!==reference.imageWidth||b.imageHeight!==reference.imageHeight||!sameArray(b.bbox,reference.bbox,0.000001)||!sameArray(b.window,reference.window)||!sameArray(b.origin,reference.origin,0.000001)||!sameArray(b.resolution,reference.resolution,0.000000001))){
    throw new Error('Les GeoTIFF des bandes ne partagent pas exactement le même CRS, la même emprise, la même fenêtre de pixels et la même résolution. Calcul pixel à pixel annulé.');
   }
   const n=reference.values.length;
-  const ndvi=[],ndmi=[];let rejected=0;
+  const ndvi=[],ndmi=[];
+  const qaCounts={qaPixelRejected:0,qaRadsatRejected:0,invalidReflectance:0,valid:0};
+  // QA_PIXEL : bits 0–5 et confiances >= moyen (nuage, ombre, neige, cirrus).
+  // QA_RADSAT : saturation B4/B5/B6 (bits 3/4/5) et occlusion terrain (bit 11).
+  const radsatMask=(1<<3)|(1<<4)|(1<<5)|(1<<11);
   for(let i=0;i<n;i++){
-   const q=Number(qa.values[i]);
-   if(!Number.isFinite(q)||(q&63)!==0){rejected++;continue}
+   const q=Number(qa.values[i]),qr=Number(qaRadsat.values[i]);
+   if(!Number.isInteger(q)||q<0||q>65535||(q&63)!==0||((q>>>8)&3)>=2||((q>>>10)&3)>=2||((q>>>12)&3)>=2||((q>>>14)&3)>=2){qaCounts.qaPixelRejected++;continue}
+   if(!Number.isInteger(qr)||qr<0||qr>65535||(qr&radsatMask)!==0){qaCounts.qaRadsatRejected++;continue}
    const rv=Number(red.values[i])*0.0000275-0.2;
    const nv=Number(nir.values[i])*0.0000275-0.2;
    const sv=Number(swir.values[i])*0.0000275-0.2;
-   if(!Number.isFinite(rv)||!Number.isFinite(nv)||!Number.isFinite(sv)||rv+nv<=0||nv+sv<=0)continue;
+   if(!Number.isFinite(rv)||!Number.isFinite(nv)||!Number.isFinite(sv)||rv+nv<=0||nv+sv<=0){qaCounts.invalidReflectance++;continue}
    const vi=(nv-rv)/(nv+rv),mi=(nv-sv)/(nv+sv);
-   if(Number.isFinite(vi)&&vi>=-1&&vi<=1)ndvi.push(vi);
-   if(Number.isFinite(mi)&&mi>=-1&&mi<=1)ndmi.push(mi);
+   if(!Number.isFinite(vi)||vi < -1||vi > 1||!Number.isFinite(mi)||mi < -1||mi > 1){qaCounts.invalidReflectance++;continue}
+   ndvi.push(vi);ndmi.push(mi);qaCounts.valid++;
   }
-  if(!ndvi.length||!ndmi.length) throw new Error('Aucun pixel valide après le contrôle qualité. Essaie une autre date ou une zone plus petite.');
+  if(!ndvi.length||!ndmi.length) throw new Error('Aucun pixel valide après QA_PIXEL, QA_RADSAT et contrôles de réflectance. Essaie une autre date ou une zone plus petite.');
   const s1=stats(ndvi),s2=stats(ndmi);
   rasterResults.innerHTML='<table class="stats"><thead><tr><th>Indicateur raster réel</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th><th>Pixels valides</th></tr></thead><tbody>'+
    '<tr><td>NDVI (B5/B4)</td><td>'+fmt(s1.mean)+'</td><td>'+fmt(s1.min)+'</td><td>'+fmt(s1.max)+'</td><td>'+s1.n+'</td></tr>'+
    '<tr><td>NDMI (B5/B6)</td><td>'+fmt(s2.mean)+'</td><td>'+fmt(s2.min)+'</td><td>'+fmt(s2.max)+'</td><td>'+s2.n+'</td></tr></tbody></table>'+
-   '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Emprise demandée : '+bbox.map(v=>v.toFixed(5)).join(', ')+' · Pixels rejetés par QA : '+rejected+'. Échantillonnage réduit à 64 × 64 au maximum par bande. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
+   '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Emprise demandée : '+bbox.map(v=>v.toFixed(5)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
    '<p class="small-note"><strong>Interprétation :</strong> indices de surface uniquement. Ils ne détectent ni ne confirment une canalisation ou une fuite souterraine.</p>';
-  rasterStatus.textContent='Lecture raster terminée : des pixels valides ont été lus depuis les GeoTIFF de cette scène.';
+  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus après contrôles QA.';
  }catch(err){
   rasterStatus.textContent='Échec à l’étape « '+rasterStage+' » — '+(err?.name||'Erreur')+' : '+(err?.message||String(err))+'. Aucun résultat raster validé.';
  }finally{rasterButton.disabled=false}
