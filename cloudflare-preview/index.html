@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#082b4c">
-<title>ADI WATER LEAK FINDER — V6.0 LANDSAT · CLOUDFLARE PREVIEW</title>
+<title>ADI WATER LEAK FINDER — V6.1 LANDSAT · PLANETARY COMPUTER</title>
 <style>
 :root{--navy:#082b4c;--blue:#0875df;--cyan:#23b8c7;--gold:#f2c94c;--bg:#f3f7fb;--card:#fff;--text:#14283d;--muted:#64788c;--line:#e1eaf2;--green:#17865b;--red:#b94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif}
@@ -38,7 +38,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.0 LANDSAT</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype local avec recherche et échantillonnage raster Landsat</p></div></div>
+  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.1 LANDSAT</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
 </header>
 <main class="wrap">
   <div class="notice"><strong>Mode démonstration :</strong> les 100 lignes intégrées sont des données d’essai V5.7. Elles ne proviennent pas d’une acquisition satellite vérifiée et ne prouvent pas une fuite. Le module Landsat recherche des scènes et permet d’examiner leurs ressources (bandes, aperçus et métadonnées). La lecture raster expérimentale V6.0 est séparée des 100 lignes de démonstration.</div>
@@ -57,7 +57,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Module satellite — Landsat 8 / Landsat 9</h2>
   <section class="card">
-    <p class="small-note">Choisis la zone pilote maintenant ou plus tard. La recherche interroge le catalogue STAC public Landsat Collection 2 Level-2. Les coordonnées définissent une petite emprise rectangulaire autour du centre choisi.</p>
+    <p class="small-note">Choisis la zone pilote maintenant ou plus tard. La recherche interroge le catalogue Microsoft Planetary Computer Landsat Collection 2 Level-2. Les fichiers sont signés temporairement en lecture seule ; aucun token USGS n'est requis. Les coordonnées définissent une petite emprise rectangulaire autour du centre choisi.</p>
     <div class="landsat-grid">
       <div class="field"><label for="pilotName">Nom de la zone pilote</label><input id="pilotName" type="text" placeholder="Ex. marché central d'Abobo" value=""></div>
       <div class="field"><label for="pilotLat">Latitude du centre</label><input id="pilotLat" type="number" step="any" placeholder="Ex. 5.42"></div>
@@ -77,7 +77,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
     <div id="landsatResults" class="small-note">Les scènes trouvées apparaîtront ici.</div>
   </section>
 
-  <h2 class="section-title">Analyse raster réelle — V6.0 expérimentale</h2>
+  <h2 class="section-title">Analyse raster — V6.1 expérimentale</h2>
   <section class="card">
     <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour les bandes B4, B5, B6 et QA_PIXEL. L'échantillonnage vise au maximum 64 × 64 cellules par bande. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
     <div class="toolbar"><button id="analyzeLandsat" type="button" disabled>Analyser les pixels de la scène sélectionnée</button><span id="rasterSelection" class="status">Aucune scène sélectionnée.</span></div>
@@ -93,7 +93,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Données analysées <span class="pill" id="rowCount">100 lignes</span></h2>
   <div class="table-wrap"><table class="data"><thead><tr><th>Ligne</th><th>NDVI</th><th>Radar VV</th><th>Radar VH</th><th>Température (°C)</th></tr></thead><tbody id="dataBody"></tbody></table></div>
-  <div class="footer">ADI INTERNATIONAL · WATER LEAK FINDER V6.0 LANDSAT · Indices calculés sur un échantillon raster réel lorsque la lecture aboutit. Les données V5.7 restent une démonstration.</div>
+  <div class="footer">ADI INTERNATIONAL · WATER LEAK FINDER V6.1 LANDSAT · Indices calculés sur un échantillon raster réel lorsque la lecture aboutit. Les données V5.7 restent une démonstration.</div>
 </main>
 <script>
 const demo=[];
@@ -158,26 +158,43 @@ $('fileInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{con
  }catch(err){$('status').textContent='Import impossible : '+err.message}e.target.value=''};
 window.addEventListener('resize',()=>render());render();
 
-/* V6.0 : recherche catalogue, inspection des ressources et échantillonnage raster réel séparé de la démonstration. */
+/* V6.1 : recherche Planetary Computer, signature temporaire et échantillonnage raster réel séparé de la démonstration. */
 const stacEndpoint='/api/landsat-search'; // Relais Cloudflare Pages Function.
 function safeText(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeLandsatAssetUrl(value){
- try{const u=new URL(value);if(u.protocol!=='https:'||u.hostname!=='landsatlook.usgs.gov'||u.port||u.username||u.password)return null;
- if(!u.pathname.startsWith('/data/collection02/level-2/standard/oli-tirs/')||!u.pathname.toUpperCase().endsWith('.TIF'))return null;return u.href}catch(_){return null}
+ try{
+  const u=new URL(value);
+  if(u.protocol!=='https:'||u.hostname!=='landsateuwest.blob.core.windows.net'||u.port||u.username||u.password)return null;
+  if(!u.pathname.startsWith('/landsat-c2/level-2/standard/oli-tirs/')||!u.pathname.toUpperCase().endsWith('.TIF'))return null;
+  if(!u.searchParams.has('sig')||!u.searchParams.has('se'))return null;
+  return u.href;
+ }catch(_){return null}
 }
-function inspectLandsatScene(index){
+async function inspectLandsatScene(index){
  const f=(window.adiLandsatFeatures||[])[index];if(!f)return;
- window.adiSelectedLandsatIndex=index;
- $('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — prête pour analyse raster';
- $('analyzeLandsat').disabled=false;
- const target=$('sceneAssets'+index),assets=f.assets||{};
- const entries=Object.entries(assets).filter(([k,v])=>v&&safeLandsatAssetUrl(v.href));
- if(!entries.length){target.textContent='Aucune ressource détaillée fournie par le catalogue.';return}
- target.innerHTML='<strong>Ressources disponibles ('+entries.length+') :</strong><ul>'+entries.map(([k,v])=>{
-  const title=v.title||k,media=v.type||v.media_type||'type non précisé';
-  const safeHref=safeLandsatAssetUrl(v.href);
-  return '<li><strong>'+safeText(k)+'</strong> — '+safeText(title)+' <span class="small-note">('+safeText(media)+')</span> : <a target="_blank" rel="noopener noreferrer" href="'+safeText(safeHref)+'">ouvrir la ressource</a></li>';
- }).join('')+'</ul><p class="small-note">Ouvrir une ressource permet de consulter le fichier ou ses métadonnées. Cette étape ne signifie pas que les pixels ont été téléchargés ni analysés.</p>';
+ const target=$('sceneAssets'+index),assets=f.assets||{},required=['red','nir08','swir16','qa_pixel'];
+ const missing=required.filter(k=>!assets[k]?.href||!String(assets[k].href).startsWith('https://landsateuwest.blob.core.windows.net/'));
+ if(missing.length){target.textContent='Ressources requises absentes : '+missing.join(', ');return}
+ target.textContent='Signature temporaire en lecture seule des quatre GeoTIFF…';
+ $('analyzeLandsat').disabled=true;
+ try{
+  const response=await fetch('/api/landsat-sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assets:Object.fromEntries(required.map(k=>[k,assets[k].href]))})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+  for(const key of required)f.assets[key].href=data.assets[key].href;
+  window.adiSelectedLandsatIndex=index;
+  $('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — ressources signées et prêtes';
+  $('analyzeLandsat').disabled=false;
+  const entries=required.map(k=>[k,f.assets[k]]);
+  target.innerHTML='<strong>Quatre ressources raster signées temporairement :</strong><ul>'+entries.map(([k,v])=>{
+   const safeHref=safeLandsatAssetUrl(v.href);
+   return '<li><strong>'+safeText(k)+'</strong> — '+safeText(v.title||k)+' : <a target="_blank" rel="noopener noreferrer" href="'+safeText(safeHref)+'">ouvrir la ressource</a></li>';
+  }).join('')+'</ul><p class="small-note">Accès en lecture seule, temporaire et limité aux fichiers de cette scène. La signature est renouvelable en sélectionnant à nouveau la scène si elle expire.</p>';
+ }catch(error){
+  target.textContent='Signature impossible : '+error.message;
+  $('rasterSelection').textContent='Ressources non signées.';
+  $('analyzeLandsat').disabled=true;
+ }
 }
 $('aboboExample').onclick=()=>{$('pilotName').value='Marché central d’Abobo — exemple à confirmer';$('pilotLat').value='5.416';$('pilotLon').value='-4.020';$('pilotSize').value='0.03';$('landsatStatus').textContent='Exemple de zone chargé. Vérifie le nom et les coordonnées avant de lancer la recherche.'};
 $('clearLandsat').onclick=()=>{window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='En attente d’une scène Landsat avec les bandes requises.';$('rasterResults').innerHTML='';$('landsatResults').textContent='Résultats effacés.';$('landsatStatus').textContent='Aucune recherche satellite affichée.'};
@@ -185,8 +202,8 @@ $('landsatSearch').onclick=async()=>{
  const latText=$('pilotLat').value.trim(),lonText=$('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),size=Number($('pilotSize').value),cloud=Number($('pilotCloud').value),start=$('pilotStart').value,end=$('pilotEnd').value,limit=Number($('pilotLimit').value);
  if(!latText||!lonText||!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||!Number.isFinite(size)||size<=0||size>2||lon-size < -180||lon+size > 180||lat-size < -90||lat+size > 90){$('landsatStatus').textContent='Coordonnées ou emprise invalides. Renseigne latitude, longitude et demi-largeur sans dépasser les limites géographiques.';return}
  if(!start||!end||start>end||!Number.isFinite(cloud)||cloud<0||cloud>100){$('landsatStatus').textContent='Vérifie les dates et le pourcentage de nuages.';return}
- const bbox=[lon-size,lat-size,lon+size,lat+size],payload={collections:['landsat-c2l2-sr'],bbox,datetime:start+'T00:00:00Z/'+end+'T23:59:59Z',limit,query:{'eo:cloud_cover':{lte:cloud}}};
- window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='En attente des résultats de recherche.';$('rasterResults').innerHTML='';$('landsatStatus').textContent='Recherche en cours via le relais Cloudflare Pages vers le catalogue USGS Landsat…';$('landsatResults').textContent='Chargement des scènes…';
+ const bbox=[lon-size,lat-size,lon+size,lat+size],payload={collections:['landsat-c2-l2'],bbox,datetime:start+'T00:00:00Z/'+end+'T23:59:59Z',limit,query:{'eo:cloud_cover':{lte:cloud}}};
+ window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='En attente des résultats de recherche.';$('rasterResults').innerHTML='';$('landsatStatus').textContent='Recherche en cours via Cloudflare Pages vers Microsoft Planetary Computer…';$('landsatResults').textContent='Chargement des scènes…';
  try{
   const resp=await fetch(stacEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify(payload)});
   if(!resp.ok)throw new Error('HTTP '+resp.status);
@@ -198,7 +215,7 @@ $('landsatSearch').onclick=async()=>{
    const p=f.properties||{},date=String(p.datetime||p.start_datetime||'').slice(0,10);
    return '<div class="scene"><strong>'+safeText(f.id||'Scène Landsat')+'</strong> <span class="pill">'+safeText(date||'date non précisée')+'</span><p class="small-note">Plateforme : '+safeText(p.platform||'Landsat')+' · Couverture nuageuse de la scène : '+safeText(p['eo:cloud_cover']??'non renseignée')+' %</p><p class="small-note">Identifiant scène : '+safeText(p['landsat:scene_id']||p['landsat:product_id']||'non fourni')+'</p><button type="button" class="secondary" onclick="inspectLandsatScene('+i+')">Examiner les ressources de cette scène</button><div id="sceneAssets'+i+'" class="small-note" style="margin-top:9px"></div></div>';
   }).join('');
- }catch(err){window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='Recherche échouée : aucune scène disponible pour l’analyse.';$('landsatStatus').textContent='Recherche non confirmée : '+err.message+'. Le relais Cloudflare Pages ou le catalogue USGS peut être indisponible. Vérifie le déploiement Cloudflare Pages et réessaie. Aucun résultat satellite n’a été validé.';$('landsatResults').textContent='Aucune donnée satellite importée. Le tableau V5.7 et ses données restent inchangés.'}
+ }catch(err){window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='Recherche échouée : aucune scène disponible pour l’analyse.';$('landsatStatus').textContent='Recherche non confirmée : '+err.message+'. Le relais Cloudflare Pages ou le catalogue Planetary Computer peut être indisponible. Vérifie le déploiement Cloudflare Pages et réessaie. Aucun résultat satellite n’a été validé.';$('landsatResults').textContent='Aucune donnée satellite importée. Le tableau V5.7 et ses données restent inchangés.'}
 };
 </script>
 
