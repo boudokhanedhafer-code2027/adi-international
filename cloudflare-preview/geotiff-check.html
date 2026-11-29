@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#082b4c">
+<title>ADI WATER LEAK FINDER — Contrôle GeoTIFF local</title>
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#14283d;background:#f3f7fb;--blue:#0875df;--navy:#082b4c;--line:#dce6ef;--muted:#5e7184}
+*{box-sizing:border-box}body{margin:0}header{background:linear-gradient(120deg,#062642,#0b5790);color:#fff;padding:22px 16px}header div,main{max-width:920px;margin:auto}h1{font-size:clamp(21px,4vw,29px);margin:0}header p{color:#d8e9f8;margin:7px 0 0;font-size:14px}
+main{padding:18px 14px 40px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 3px 12px #12334d08}
+h2{font-size:17px;margin:0 0 12px}.note{font-size:13px;line-height:1.55;color:#43596e}.warning{background:#fff8df;border:1px solid #f1dc8c;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field label{display:block;font-size:12px;font-weight:700;margin-bottom:5px}.field input{width:100%;padding:11px;border:1px solid #cbd8e4;border-radius:8px;font-size:15px}
+.file{border:1px dashed #9bb5cc;border-radius:10px;padding:12px;margin:10px 0}.file label{font-weight:700;display:block;margin-bottom:7px}.file input{width:100%;font-size:13px}
+button{border:0;border-radius:9px;padding:12px 16px;background:var(--blue);color:#fff;font-weight:700;font-size:14px;width:100%;margin-top:10px}
+button:disabled{opacity:.55}.status{white-space:pre-wrap;background:#eef5fb;border-radius:9px;padding:12px;font-size:13px;line-height:1.5;margin-top:12px}
+.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px;min-width:620px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#edf4fa;color:#35516b}
+.good{color:#16734e;font-weight:700}.bad{color:#a33b3b;font-weight:700}.muted{color:var(--muted)}.small{font-size:11px;color:var(--muted);line-height:1.5}.footer{text-align:center;color:var(--muted);font-size:11px;padding:16px}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.card{padding:13px}}
+</style>
+</head>
+<body>
+<header><div><h1>ADI WATER LEAK FINDER</h1><p>Contrôle local des métadonnées GeoTIFF — module prototype</p></div></header>
+<main>
+<div class="warning"><strong>Traitement local :</strong> les fichiers sélectionnés sont lus dans ce navigateur et ne sont pas téléversés vers ADI ou Cloudflare. Une connexion Internet est nécessaire pour charger les bibliothèques de lecture depuis le CDN. Ce module contrôle les métadonnées ; il ne détecte pas une fuite.</div>
+<section class="card">
+<h2>1. Zone pilote à vérifier</h2>
+<p class="note">Valeurs initiales approximatives pour le marché central d'Abobo. Tu peux les corriger si le centre exact de la zone est connu.</p>
+<div class="grid">
+<div class="field"><label for="lat">Latitude du centre</label><input id="lat" type="number" step="any" value="5.42"></div>
+<div class="field"><label for="lon">Longitude du centre</label><input id="lon" type="number" step="any" value="-4.02"></div>
+<div class="field"><label for="half">Demi-largeur (degrés)</label><input id="half" type="number" step="any" min="0.001" value="0.05"></div>
+<div class="field"><label for="epsg">Projection UTM attendue</label><input id="epsg" type="text" value="EPSG:32630" readonly></div>
+</div>
+</section>
+<section class="card">
+<h2>2. Sélectionner les quatre GeoTIFF</h2>
+<p class="note">Choisis les fichiers depuis Android → Téléchargements. Les quatre fichiers doivent appartenir à la même scène Landsat.</p>
+<div class="file"><label for="b4">B4 — Red</label><input id="b4" type="file" accept=".tif,.tiff,image/tiff"></div>
+<div class="file"><label for="b5">B5 — NIR08</label><input id="b5" type="file" accept=".tif,.tiff,image/tiff"></div>
+<div class="file"><label for="b6">B6 — SWIR16</label><input id="b6" type="file" accept=".tif,.tiff,image/tiff"></div>
+<div class="file"><label for="qa">QA_PIXEL</label><input id="qa" type="file" accept=".tif,.tiff,image/tiff"></div>
+<button id="check">Contrôler les quatre fichiers</button>
+<div id="status" class="status" aria-live="polite">En attente des quatre fichiers.</div>
+</section>
+<section class="card">
+<h2>3. Résultats du contrôle</h2>
+<div id="results" class="note">Aucun résultat pour le moment.</div>
+</section>
+<p class="footer">ADI INTERNATIONAL · Contrôle des métadonnées seulement · Aucun résultat de fuite n'est produit ici.</p>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const status=$('status'),results=$('results'),button=$('check');
+let modules=null;
+async function libs(){
+ if(modules)return modules;
+ const [tiff,proj]=await Promise.all([
+  import('https://esm.sh/geotiff@2.1.3'),
+  import('https://esm.sh/proj4@2.11.0')
+ ]);
+ proj.default.defs('EPSG:32630','+proj=utm +zone=30 +datum=WGS84 +units=m +no_defs +type=crs');
+ modules={fromBlob:tiff.fromBlob,proj4:proj.default};return modules;
+}
+function fmt(v,n=2){return Number(v).toFixed(n)}
+function getEpsg(keys){
+ if(!keys)return null;
+ return keys.ProjectedCSTypeGeoKey||keys.GeographicTypeGeoKey||null;
+}
+function bboxWgs84(box,proj4){
+ const [minX,minY,maxX,maxY]=box;
+ const pts=[[minX,minY],[minX,maxY],[maxX,minY],[maxX,maxY]].map(p=>proj4('EPSG:32630','EPSG:4326',p));
+ return [Math.min(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[1]))];
+}
+function targetUtm(lat,lon,half,proj4){
+ const ll=[[lon-half,lat-half],[lon-half,lat+half],[lon+half,lat-half],[lon+half,lat+half]];
+ const xy=ll.map(p=>proj4('EPSG:4326','EPSG:32630',p));
+ return [Math.min(...xy.map(p=>p[0])),Math.min(...xy.map(p=>p[1])),Math.max(...xy.map(p=>p[0])),Math.max(...xy.map(p=>p[1]))];
+}
+function relation(scene,target){
+ const [a,b,c,d]=scene,[x,y,z,w]=target;
+ const intersects=a<=z&&c>=x&&b<=w&&d>=y;
+ const contains=a<=x&&b<=y&&c>=z&&d>=w;
+ return {intersects,contains};
+}
+async function inspect(id,label,fromBlob){
+ const file=$(id).files[0];if(!file)throw new Error('Fichier manquant : '+label);
+ const tiff=await fromBlob(file),image=await tiff.getImage();
+ const width=image.getWidth(),height=image.getHeight(),keys=image.getGeoKeys()||{};
+ const epsg=getEpsg(keys),box=image.getBoundingBox(),res=image.getResolution();
+ if(!box||box.length!==4||!box.every(Number.isFinite))throw new Error(label+' : emprise géographique absente ou illisible.');
+ return {label,name:file.name,size:file.size,width,height,epsg,box,resolution:res?res.map(Math.abs):null};
+}
+button.addEventListener('click',async()=>{
+ button.disabled=true;results.textContent='';status.textContent='Lecture locale des métadonnées…';
+ try{
+  const {fromBlob,proj4}=await libs();
+  const lat=Number($('lat').value),lon=Number($('lon').value),half=Number($('half').value);
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(half)||Math.abs(lat)>90||Math.abs(lon)>180||half<=0)throw new Error('Coordonnées de zone pilote invalides.');
+  const items=[];
+  for(const [id,label] of [['b4','B4 — Red'],['b5','B5 — NIR08'],['b6','B6 — SWIR16'],['qa','QA_PIXEL']]){
+   status.textContent='Lecture locale : '+label+'…';
+   items.push(await inspect(id,label,fromBlob));
+  }
+  const target=targetUtm(lat,lon,half,proj4);
+  const first=items[0],same=items.every(x=>x.width===first.width&&x.height===first.height&&x.epsg===first.epsg&&x.box.every((v,i)=>Math.abs(v-first.box[i])<=45));
+  const epsgOk=items.every(x=>x.epsg===32630);
+  const cover=relation(first.box,target);
+  const rows=items.map(x=>{
+   const w=bboxWgs84(x.box,proj4);
+   return '<tr><td><strong>'+x.label+'</strong><br><span class="muted">'+x.name+'</span></td><td>'+x.width+' × '+x.height+'</td><td>'+(x.epsg?'EPSG:'+x.epsg:'Non indiqué')+'</td><td>'+x.box.map(v=>fmt(v,1)).join(', ')+'</td><td>'+w.map(v=>fmt(v,5)).join(', ')+'</td><td>'+fmt(x.size/1048576,2)+' Mo</td></tr>';
+  }).join('');
+  const statusLines=[
+   'Fichiers lus localement : 4/4.',
+   'Projection EPSG:32630 sur les quatre fichiers : '+(epsgOk?'OUI':'NON / À vérifier'),
+   'Dimensions et emprises compatibles entre les quatre fichiers : '+(same?'OUI':'NON / À vérifier'),
+   'Zone pilote Abobo entièrement dans l’emprise B4 : '+(cover.contains?'OUI':'NON'),
+   'Intersection entre zone pilote et emprise B4 : '+(cover.intersects?'OUI':'NON')
+  ];
+  status.textContent=statusLines.join('\n');
+  results.innerHTML='<div class="tablewrap"><table><thead><tr><th>Fichier</th><th>Dimensions</th><th>CRS</th><th>Emprise UTM (minX, minY, maxX, maxY)</th><th>Emprise WGS84 (minLon, minLat, maxLon, maxLat)</th><th>Taille</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+   '<p class="note"><strong>Emprise cible Abobo en UTM :</strong> '+target.map(v=>fmt(v,1)).join(', ')+'</p>'+
+   '<p class="'+(epsgOk&&same&&cover.contains?'good':'bad')+'">'+(epsgOk&&same&&cover.contains?'Contrôles de métadonnées satisfaisants. Cela ne valide pas encore les valeurs des pixels.':'Contrôle incomplet : ne pas lancer d’analyse de pixels. Vérifier la scène, les fichiers et l’emprise.')+'</p>'+
+   '<p class="small">La comparaison d’emprise entre bandes utilise une tolérance de 45 mètres. Le contrôle vérifie les métadonnées et la couverture géographique ; il ne confirme ni la qualité radiométrique ni une fuite d’eau.</p>';
+ }catch(e){status.textContent='Contrôle interrompu : '+(e&&e.message?e.message:String(e));results.textContent='Aucun résultat validé. Vérifie que les quatre fichiers .TIF sont présents et que la connexion permet de charger les bibliothèques.';}
+ finally{button.disabled=false;}
+});
+</script>
+</body>
+</html>
