@@ -21,7 +21,7 @@ function validAsset(value){
   }catch{return null}
 }
 function parseRange(value){
-  const m=/^bytes=(\\d+)-(\\d*)$/.exec(value||"");if(!m)return null;
+  const m=/^bytes=(\d+)-(\d*)$/.exec(value||"");if(!m)return null;
   const start=Number(m[1]),end=m[2]===""?start+MAX_RANGE_BYTES-1:Number(m[2]);
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)return null;
   if(end-start+1>MAX_RANGE_BYTES)return {tooLarge:true};
@@ -54,7 +54,7 @@ export async function onRequest({request}){
     if(request.method==="HEAD"){
       const upstream=await getRange(asset,0,15);
       const cr=upstream.headers.get("content-range")||"";
-      const match=/^bytes 0-15\\/(\\d+)$/i.exec(cr);
+      const match=/^bytes 0-15\/(\d+)$/i.exec(cr);
       const bytes=await readBounded(upstream.body,16);
       const total=match?Number(match[1]):NaN;
       const valid=upstream.status===206&&Number.isSafeInteger(total)&&total>0&&bytes.length===16&&signature(bytes);
@@ -78,7 +78,7 @@ export async function onRequest({request}){
     if(range.tooLarge)return reply("Requested byte range exceeds 3 MiB",413);
     const upstream=await getRange(asset,range.start,range.end);
     const cr=upstream.headers.get("content-range")||"";
-    const match=/^bytes (\\d+)-(\\d+)\\/(\\d+)$/i.exec(cr);
+    const match=/^bytes (\d+)-(\d+)\/(\d+)$/i.exec(cr);
     if(upstream.status!==206||!match){
       await upstream.body?.cancel();
       return reply("Azure Blob did not return valid partial content (HTTP "+upstream.status+", Content-Range="+(cr||"absent")+", Content-Type="+(upstream.headers.get("content-type")||"absent")+")",502,{
@@ -95,7 +95,7 @@ export async function onRequest({request}){
     if(body.length!==actualEnd-actualStart+1)return reply("Azure Blob response length does not match Content-Range.",502);
     return reply(body,206,{"Content-Range":cr,"Content-Length":String(body.length),"Content-Type":"image/tiff","X-Landsat-Upstream-Status":"206","X-Landsat-Upstream-Content-Range":cr});
   }catch(error){
-    const message=error?.name==="TimeoutError"?"Planetary Computer request timed out.":String(error?.message||error).replace(/[\\r\\n]+/g," ").slice(0,220);
+    const message=error?.name==="TimeoutError"?"Planetary Computer request timed out.":String(error?.message||error).replace(/[\r\n]+/g," ").slice(0,220);
     return reply("Unable to retrieve Landsat raster range: "+message,502,{"X-Landsat-Upstream-Status":"unavailable","X-Landsat-Relay-Error":message});
   }
 }
