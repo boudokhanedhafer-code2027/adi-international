@@ -36,3 +36,7 @@ Les 100 lignes V5.7 sont des données de démonstration, pas des observations sa
 ## Règle de sécurité de déploiement
 
 Le Worker de production actuellement relié à la mauvaise racine peut continuer d'afficher ADI INTERNATIONAL. Ne pas le redéployer. Créer le nouveau projet Pages séparément, vérifier son URL et ses API, puis seulement envisager de désactiver l'ancien Worker WATER LEAK FINDER après confirmation explicite.
+
+## Vérification du déploiement Pages
+
+Tout commit de cette branche doit déclencher un déploiement de production dans le projet Pages `adi-water-leak-finder-pages`. Vérifier que le déploiement indique bien la branche `cloudflare-water-leak-safety` avant de tester le site et ses API.
