@@ -12,7 +12,7 @@ export async function onRequestPost({ request }) {
     if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite) ||
         bbox[0] < -180 || bbox[2] > 180 || bbox[1] < -90 || bbox[3] > 90 ||
         bbox[0] >= bbox[2] || bbox[1] >= bbox[3]) return json({error:"Emprise géographique invalide."},400);
-    if (typeof datetime !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T00:00:00Z\\/\\d{4}-\\d{2}-\\d{2}T23:59:59Z$/.test(datetime))
+    if (typeof datetime !== "string" || !/^\d{4}-\d{2}-\d{2}T00:00:00Z\/\d{4}-\d{2}-\d{2}T23:59:59Z$/.test(datetime))
       return json({error:"Période invalide."},400);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50 || !Number.isFinite(cloud) || cloud < 0 || cloud > 100)
       return json({error:"Limite ou couverture nuageuse invalide."},400);
