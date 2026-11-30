@@ -53,7 +53,7 @@ export async function onRequest({ request }) {
         if (!rows.length && payload.status?.code && payload.status.code !== 1200) return json({ error: "Le serveur HAPI a signalé une erreur.", hapiStatus: payload.status, details: trimmed.slice(0, 700) }, 502);
       } catch { return json({ error: "Réponse HAPI illisible.", contentType: upstream.headers.get("content-type"), details: trimmed.slice(0, 700) }, 502); }
     } else {
-      rows = trimmed.split(/\\r?\\n/).filter(line => line.trim() && !line.trimStart().startsWith("#")).map(parseCsvLine);
+      rows = trimmed.split(/\r?\n/).filter(line => line.trim() && !line.trimStart().startsWith("#")).map(parseCsvLine);
     }
     if (!rows.length) return json({ error: "HAPI n'a retourné aucune ligne de mesure pour cette période.", contentType: upstream.headers.get("content-type"), details: trimmed.slice(0, 500) }, 200);
     const rad = d => d * Math.PI / 180;
