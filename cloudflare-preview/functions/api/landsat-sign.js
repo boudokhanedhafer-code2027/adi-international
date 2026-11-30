@@ -12,6 +12,44 @@ function validUnsignedHref(value){
       u.pathname.startsWith(PREFIX) && u.pathname.toUpperCase().endsWith(".TIF") && !u.search;
   }catch{return false}
 }
+function retryDelay(response,attempt){
+  const header=response.headers.get("Retry-After");
+  if(header){
+    const seconds=Number(header);
+    if(Number.isFinite(seconds)) return Math.min(8000,Math.max(500,seconds*1000));
+    const date=Date.parse(header);
+    if(Number.isFinite(date)) return Math.min(8000,Math.max(500,date-Date.now()));
+  }
+  return [800,1800][attempt] || 1800;
+}
+async function signWithRetry(href,key){
+  const endpoint=new URL("https://planetarycomputer.microsoft.com/api/sas/v1/sign");
+  endpoint.searchParams.set("href",href);
+  let response;
+  for(let attempt=0;attempt<3;attempt++){
+    response=await fetch(endpoint.toString(),{
+      headers:{Accept:"application/json"},
+      signal:AbortSignal.timeout(20000)
+    });
+    if(response.status!==429 || attempt===2) break;
+    await new Promise(resolve=>setTimeout(resolve,retryDelay(response,attempt)));
+  }
+  if(!response.ok){
+    const status=response.status===429?429:502;
+    const message=response.status===429
+      ? "Limite de débit Planetary Computer atteinte pour "+key+" après trois tentatives. Attends un peu avant de réessayer."
+      : "Signature Planetary Computer impossible pour "+key+" (HTTP "+response.status+").";
+    return {error:message,status};
+  }
+  const signed=await response.json();
+  let signedUrl;
+  try{signedUrl=new URL(signed.href||"")}catch{return {error:"URL signée invalide pour "+key+".",status:502}}
+  if(signedUrl.protocol!=="https:" || signedUrl.hostname!==ACCOUNT || signedUrl.pathname!==new URL(href).pathname ||
+     !signedUrl.searchParams.has("sig") || !signedUrl.searchParams.has("se")){
+    return {error:"La signature retournée pour "+key+" n'a pas passé le contrôle de sécurité.",status:502};
+  }
+  return {asset:{href:signedUrl.toString(),expires:signed["msft:expiry"]||null}};
+}
 export async function onRequestPost({request}){
   try{
     const input=await request.json(),assets=input?.assets;
@@ -20,18 +58,9 @@ export async function onRequestPost({request}){
     for(const key of REQUIRED){
       const href=assets[key];
       if(!validUnsignedHref(href)) return json({error:"Ressource "+key+" refusée : URL Azure Landsat non autorisée."},400);
-      const endpoint=new URL("https://planetarycomputer.microsoft.com/api/sas/v1/sign");
-      endpoint.searchParams.set("href",href);
-      const response=await fetch(endpoint.toString(),{headers:{Accept:"application/json"},signal:AbortSignal.timeout(20000)});
-      if(!response.ok) return json({error:"Signature Planetary Computer impossible pour "+key+" (HTTP "+response.status+")."},502);
-      const signed=await response.json();
-      let signedUrl;
-      try{signedUrl=new URL(signed.href||"")}catch{return json({error:"URL signée invalide pour "+key+"."},502)}
-      if(signedUrl.protocol!=="https:" || signedUrl.hostname!==ACCOUNT || signedUrl.pathname!==new URL(href).pathname ||
-         !signedUrl.searchParams.has("sig") || !signedUrl.searchParams.has("se")){
-        return json({error:"La signature retournée pour "+key+" n'a pas passé le contrôle de sécurité."},502);
-      }
-      output[key]={href:signedUrl.toString(),expires:signed["msft:expiry"]||null};
+      const result=await signWithRetry(href,key);
+      if(result.error) return json({error:result.error},result.status);
+      output[key]=result.asset;
     }
     return json({assets:output},200);
   }catch(error){
