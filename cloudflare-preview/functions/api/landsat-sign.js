@@ -53,16 +53,18 @@ async function signWithRetry(href,key){
 export async function onRequestPost({request}){
   try{
     const input=await request.json(),assets=input?.assets;
-    if(!assets || typeof assets!=="object") return json({error:"Ressources raster absentes."},400);
-    const output={};
-    for(const key of REQUIRED){
+    if(!assets || typeof assets!=="object" || Array.isArray(assets)) return json({error:"Ressources raster absentes ou invalides."},400);
+    const keys=Object.keys(assets);
+    if(!keys.length || keys.some(key=>!REQUIRED.includes(key))) return json({error:"La demande doit contenir au moins une ressource Landsat autorisée."},400);
+    const output={},errors={};
+    for(const key of keys){
       const href=assets[key];
-      if(!validUnsignedHref(href)) return json({error:"Ressource "+key+" refusée : URL Azure Landsat non autorisée."},400);
+      if(!validUnsignedHref(href)){errors[key]="URL Azure Landsat non autorisée.";continue}
       const result=await signWithRetry(href,key);
-      if(result.error) return json({error:result.error},result.status);
-      output[key]=result.asset;
+      if(result.error) errors[key]=result.error;
+      else output[key]=result.asset;
     }
-    return json({assets:output},200);
+    return json({assets:output,errors},200);
   }catch(error){
     return json({error:error?.name==="TimeoutError"?"Délai dépassé pendant la signature des ressources.":"Signature des ressources Landsat impossible."},502);
   }
