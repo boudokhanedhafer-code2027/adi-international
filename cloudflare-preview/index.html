@@ -575,6 +575,24 @@ rasterButton.addEventListener('click',async()=>{
   const thermalWidth=red.window[2]-red.window[0];
   const temperatureRows=temperatureMapValues.map((v,i)=>Number.isFinite(v)?'<tr><td>'+(i+1)+'</td><td>'+Math.floor(i/thermalWidth+1)+'</td><td>'+(i%thermalWidth+1)+'</td><td>'+v.toFixed(2)+'</td></tr>':'').join('');
   const pixelRows=mapValues.map((mi,i)=>{if(!Number.isFinite(mi))return '';const col=i%thermalWidth,row=Math.floor(i/thermalWidth);const rasterCol=red.window[0]+col,rasterRow=red.window[1]+row;const x=Number(red.origin[0])+(rasterCol+0.5)*Number(red.resolution[0]),y=Number(red.origin[1])+(rasterRow+0.5)*Number(red.resolution[1]);const ll=proj4(red.crs,'EPSG:4326',[x,y]);if(!ll.every(Number.isFinite))return '';const category=mi>=s2.mean?'au-dessus de la moyenne NDMI':'au-dessous de la moyenne NDMI';return '<tr><td>'+(i+1)+'</td><td>'+(row+1)+'</td><td>'+(col+1)+'</td><td>'+ll[1].toFixed(7)+'</td><td>'+ll[0].toFixed(7)+'</td><td>'+(Number.isFinite(ndviMapValues[i])?ndviMapValues[i].toFixed(4):'—')+'</td><td>'+mi.toFixed(4)+'</td><td>'+(Number.isFinite(temperatureMapValues[i])?temperatureMapValues[i].toFixed(2)+' °C':'—')+'</td><td>'+category+'</td></tr>';}).join('');
+  // Points candidats calculés à partir des pixels réellement lus : indicateurs de surface uniquement.
+  if(typeof window.updateMetalSatelliteCandidates==='function'){
+   const validNdmi=mapValues.filter(Number.isFinite).sort((a,b)=>a-b),validTemp=temperatureMapValues.filter(Number.isFinite).sort((a,b)=>a-b);
+   const q=(arr,p)=>arr.length?arr[Math.min(arr.length-1,Math.floor((arr.length-1)*p))]:NaN;
+   const ndmiLow=q(validNdmi,.25),tempHigh=q(validTemp,.75),candidateRows=[];
+   for(let i=0;i<mapValues.length;i++){
+    const mi=mapValues[i],tv=temperatureMapValues[i],nv=ndviMapValues[i];
+    if(!Number.isFinite(mi)||!Number.isFinite(tv))continue;
+    const lowMoisture=mi<=ndmiLow,hotSurface=tv>=tempHigh;
+    if(!lowMoisture&&!hotSurface)continue;
+    const col=i%thermalWidth,row=Math.floor(i/thermalWidth),rc=red.window[0]+col,rr=red.window[1]+row;
+    const xx=Number(red.origin[0])+(rc+.5)*Number(red.resolution[0]),yy=Number(red.origin[1])+(rr+.5)*Number(red.resolution[1]);
+    const ll=proj4(red.crs,'EPSG:4326',[xx,yy]);if(!ll.every(Number.isFinite))continue;
+    candidateRows.push({id:'SAT-'+String(candidateRows.length+1).padStart(3,'0'),latitude:ll[1],longitude:ll[0],ndvi:Number.isFinite(nv)?nv:null,ndmi:mi,temperatureC:tv,reason:(lowMoisture?'NDMI dans le quartile inférieur':'')+(lowMoisture&&hotSurface?' + ':'')+(hotSurface?'température dans le quartile supérieur':''),sceneId:feature.id,acquired:feature.properties?.datetime||''});
+   }
+   candidateRows.sort((a,b)=>((b.temperatureC-tempHigh)/Math.max(1,Math.abs(tempHigh)))+((ndmiLow-a.ndmi)/Math.max(.01,Math.abs(ndmiLow))) - (((a.temperatureC-tempHigh)/Math.max(1,Math.abs(tempHigh)))+((ndmiLow-b.ndmi)/Math.max(.01,Math.abs(ndmiLow)))));
+   window.updateMetalSatelliteCandidates(candidateRows.slice(0,5));
+  }
   rasterResults.innerHTML='<div class="card" style="margin-bottom:14px"><strong>Carte satellite — résultats positionnés géographiquement</strong><p class="small-note">Le fond satellite sert de référence visuelle. Les couches NDMI et température sont superposées à leur emprise géographique calculée depuis le CRS, la fenêtre et les dimensions natives du GeoTIFF. Active ou désactive chaque couche dans le contrôle de la carte.</p><div id="georefSatelliteMap" style="height:440px;width:100%;border:1px solid #cbd8e4;border-radius:10px;z-index:0"></div><div class="small-note" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px"><span>🔵 NDMI relativement élevé</span><span>🟠 NDMI relativement faible</span><span>⚪ NDMI intermédiaire</span><span>🌡️ Couche thermique relative</span><span>⬜ Transparent : sans donnée valide</span></div><p class="small-note">Le contour indique la zone cible demandée. L’emprise colorée correspond à la fenêtre réellement lue. Les couleurs ne représentent pas une fuite confirmée.</p></div><table class="stats"><thead><tr><th>Indicateur raster réel</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th><th>Pixels valides</th></tr></thead><tbody>'+
    '<tr><td>NDVI (B5/B4)</td><td>'+fmt(s1.mean)+'</td><td>'+fmt(s1.min)+'</td><td>'+fmt(s1.max)+'</td><td>'+s1.n+'</td></tr>'+
    '<tr><td>NDMI = (B5 − B6) / (B5 + B6)</td><td>'+fmt(s2.mean)+'</td><td>'+fmt(s2.min)+'</td><td>'+fmt(s2.max)+'</td><td>'+s2.n+'</td></tr>'+
