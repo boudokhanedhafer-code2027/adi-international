@@ -56,14 +56,14 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
     <div class="card"><div class="metric-label">Radar VH moyen</div><div class="metric" id="mVh">—</div><div class="metric-sub">Rétrodiffusion VH</div></div>
     <div class="card"><div class="metric-label">Température moyenne</div><div class="metric" id="mTemp">—</div><div class="metric-sub">Degrés Celsius</div></div>
   </section>
-  <h2 class="section-title">Module satellite — Landsat 8 / Landsat 9</h2>
+  <h2 class="section-title">Module satellite — Landsat 8 / Landsat 9 — V7.0</h2>
   <section class="card">
     <p class="small-note">Choisis la zone pilote maintenant ou plus tard. La recherche interroge le catalogue Microsoft Planetary Computer Landsat Collection 2 Level-2. Les fichiers sont signés temporairement en lecture seule ; aucun token USGS n'est requis. X (longitude) et Y (latitude) définissent le centre de la zone. La surface en m² est convertie en une emprise carrée approximative ; les dimensions et coordonnées calculées sont affichées avant la recherche.</p>
     <div class="landsat-grid">
-      <div class="field"><label for="pilotName">Nom de la zone pilote</label><input id="pilotName" type="text" placeholder="Ex. marché central d'Abobo" value=""></div>
-      <div class="field"><label for="pilotLat">Latitude du centre</label><input id="pilotLat" type="number" step="any" placeholder="Ex. 5.42"></div>
-      <div class="field"><label for="pilotLon">Longitude du centre</label><input id="pilotLon" type="number" step="any" placeholder="Ex. -4.02"></div>
-      <div class="field"><label for="pilotArea">Surface de prospection (m²)</label><input id="pilotArea" type="number" min="100" max="100000000" step="100" value="1000"></div><div class="field"><label>Dimensions estimées (zone carrée)</label><input id="pilotDimensions" type="text" value="31,6 m × 31,6 m" readonly></div>
+      <div class="field"><label for="pilotName">Nom de la zone pilote</label><input id="pilotName" type="text" placeholder="Nom de la zone" value="Marché central d’Abobo"></div>
+      <div class="field"><label for="pilotLat">Latitude du centre</label><input id="pilotLat" type="number" step="any" placeholder="Latitude" value="5.416"></div>
+      <div class="field"><label for="pilotLon">Longitude du centre</label><input id="pilotLon" type="number" step="any" placeholder="Longitude" value="-4.020"></div>
+      <div class="field"><label for="pilotArea">Surface de prospection (m²)</label><input id="pilotArea" type="number" min="100" max="100000000" step="100" value="10000"></div><div class="field"><label>Dimensions estimées (zone carrée)</label><input id="pilotDimensions" type="text" value="100 m × 100 m" readonly></div>
       <div class="field"><label for="pilotStart">Date de début</label><input id="pilotStart" type="date" value="2025-01-01"></div>
       <div class="field"><label for="pilotEnd">Date de fin</label><input id="pilotEnd" type="date" value="2026-11-28"></div>
       <div class="field"><label for="pilotCloud">Nuages maximum (%)</label><input id="pilotCloud" type="number" min="0" max="100" value="30"></div>
