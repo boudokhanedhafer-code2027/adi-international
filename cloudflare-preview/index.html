@@ -411,7 +411,7 @@ rasterButton.addEventListener('click',async()=>{
    if(!Number.isFinite(vi)||vi < -1||vi > 1||!Number.isFinite(mi)||mi < -1||mi > 1){qaCounts.invalidReflectance++;continue}
    ndvi.push(vi);ndmi.push(mi);mapValues[i]=mi;qaCounts.valid++;
   }
-  if(!ndvi.length||!ndmi.length) throw new Error('Aucun pixel valide après QA_PIXEL, QA_RADSAT et contrôles de réflectance. Essaie une autre date ou une zone plus petite.');
+  if(!ndvi.length||!ndmi.length) throw new Error('Aucun pixel valide. Diagnostic sur '+n+' pixels : QA_PIXEL remplissage='+qaCounts.qaPixelFill+' ; nuage/ombre/neige/cirrus='+qaCounts.qaPixelCloudOrShadow+' ; confiance moyenne/élevée='+qaCounts.qaPixelConfidence+' ; QA_RADSAT='+qaCounts.qaRadsatRejected+' ; réflectance invalide='+qaCounts.invalidReflectance+' ; échantillons QA_PIXEL=['+qaCounts.qaPixelSamples.join(', ')+'] ; échantillons QA_RADSAT=['+qaCounts.qaRadsatSamples.join(', ')+']. Les contrôles sont conservés ; aucun pixel n’a été forcé comme valide.');
   function drawTerrainSignalMap(values,width,height){
  const canvas=document.getElementById('terrainSignalCanvas');if(!canvas)return;
  const valid=values.filter(Number.isFinite).sort((a,b)=>a-b);
