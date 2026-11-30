@@ -55,15 +55,16 @@ export async function onRequest({ request }) {
     } else {
       rows = trimmed.split(/\r?\n/).filter(line => line.trim() && !line.trimStart().startsWith("#")).map(parseCsvLine);
     }
-    if (!rows.length) return json({ error: "HAPI n'a retourné aucune ligne de mesure pour cette période.", contentType: upstream.headers.get("content-type"), details: trimmed.slice(0, 500) }, 200);
     const rad = d => d * Math.PI / 180;
     const distance = (la,lo) => { const d1=rad(la-lat),d2=rad(lo-lon),x=Math.sin(d1/2)**2+Math.cos(rad(lat))*Math.cos(rad(la))*Math.sin(d2/2)**2; return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x)); };
     const numberOrNull = v => v === null || v === undefined || v === "" ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
-    const records = rows.map(row => {
+    const receivedRows = rows.length;
+    const parsed = rows.map(row => {
       if (!Array.isArray(row)) return null;
       return { time: row[idx.Timestamp], latitude: numberOrNull(row[idx.Latitude]), longitude: numberOrNull(row[idx.Longitude]), field_nT: numberOrNull(row[idx.F]), residual_nT: idx.F_res_Model >= 0 ? numberOrNull(row[idx.F_res_Model]) : null };
-    }).filter(p => p && p.time && Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && distance(p.latitude,p.longitude) <= radius)
-      .filter((p,i) => i % 10 === 0);
-    return json({ source: "ESA VirES Swarm HAPI", dataset, satellite: "Swarm A", center: { lat, lon }, radius_km: radius, start, stop, availableStart: info.startDate, availableStop: info.stopDate, count: records.length, records, notice: "Mesures magnétiques en orbite à l'échelle régionale. Elles ne localisent pas des objets enterrés." });
+    }).filter(p => p && p.time && Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && Math.abs(p.latitude) <= 90 && Math.abs(p.longitude) <= 180);
+    const withinRadius = parsed.filter(p => distance(p.latitude,p.longitude) <= radius);
+    const records = withinRadius.filter((p,i) => i % 10 === 0);
+    return json({ source: "ESA VirES Swarm HAPI", dataset, satellite: "Swarm A", center: { lat, lon }, radius_km: radius, start, stop, availableStart: info.startDate, availableStop: info.stopDate, receivedRows, validRows: parsed.length, withinRadiusRows: withinRadius.length, count: records.length, records, diagnostic: receivedRows === 0 ? "Le service HAPI a répondu sans ligne pour ce créneau." : parsed.length === 0 ? "Des lignes ont été reçues, mais aucune ne contient les coordonnées attendues." : withinRadius.length === 0 ? "Des mesures ont été reçues, mais aucune ne se trouve dans le rayon sélectionné." : "Mesures reçues et filtrées géographiquement ; un point sur dix est affiché pour alléger la carte.", notice: "Mesures magnétiques en orbite à l'échelle régionale. Elles ne localisent pas des objets enterrés." });
   } catch (e) { return json({ error: e?.message || "Erreur Swarm." }, 500); }
 }
