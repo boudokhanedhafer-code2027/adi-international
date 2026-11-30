@@ -31,4 +31,5 @@ $('lat').onchange=$('lon').onchange=()=>{const p=params();map.setView([p.lat,p.l
 async function loadSwarmAvailability(){try{const r=await fetch('/api/swarm?info=1');const d=await r.json();if(!r.ok||!d.stopDate)throw Error(d.error||'Métadonnées indisponibles');const endMs=Date.parse(d.stopDate),startMs=Math.max(Date.parse(d.startDate),endMs-30*60000);const localValue=ms=>{const z=new Date(ms);return [z.getFullYear(),String(z.getMonth()+1).padStart(2,'0'),String(z.getDate()).padStart(2,'0')].join('-')+'T'+String(z.getHours()).padStart(2,'0')+':'+String(z.getMinutes()).padStart(2,'0')};$('start').value=localValue(startMs);$('stop').value=localValue(endMs);status('Catalogue Swarm actualisé. Données disponibles du '+d.startDate+' au '+d.stopDate+'. Créneau proposé : 30 minutes maximum.');}catch(e){status('Métadonnées Swarm non chargées : '+e.message+'. Les dates peuvent être ajustées manuellement.');}}
 loadSwarmAvailability();
 })();
-</script></body></html>
+</script><!-- V7.4 Cloudflare Pages redeploy trigger: datetime-local Swarm window -->
+</body></html>
