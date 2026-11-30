@@ -21,7 +21,7 @@ export async function onRequest({ request }) {
     const distance = (la,lo) => { const d1=rad(la-lat),d2=rad(lo-lon),x=Math.sin(d1/2)**2+Math.cos(rad(lat))*Math.cos(rad(la))*Math.sin(d2/2)**2; return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x)); };
     const rows = (payload.data || []).map(row => ({
       time: row[idx.Timestamp], latitude: Number(row[idx.Latitude]), longitude: Number(row[idx.Longitude]),
-      field_nT: idx.F>=0 ? Number(row[idx.F]) : null, residual_nT: idx.F_res_Model>=0 ? Number(row[idx.F_res_Model]) : null
+      field_nT: idx.F>=0 && row[idx.F]!==null && row[idx.F]!=="" ? Number(row[idx.F]) : null, residual_nT: idx.F_res_Model>=0 && row[idx.F_res_Model]!==null && row[idx.F_res_Model]!=="" ? Number(row[idx.F_res_Model]) : null
     })).filter(p => Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && distance(p.latitude,p.longitude) <= radius)
       .filter((p,i) => i % 10 === 0);
     return Response.json({ source:"ESA VirES Swarm HAPI", dataset:"SW_OPER_MAGA_LR_1B", satellite:"Swarm A", center:{lat,lon}, radius_km:radius, start, stop, count:rows.length, records:rows, notice:"Mesures magnétiques en orbite à l'échelle régionale. Elles ne localisent pas des objets enterrés." }, { headers: { ...cors, "cache-control":"public, max-age=300" } });
