@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#082b4c">
-<title>ADI WATER LEAK FINDER — V6.9.1 COORDONNÉES PIXELS</title>
+<title>ADI WATER LEAK FINDER — V7.0 MODULE MÉTAUX DU SOL</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 :root{--navy:#082b4c;--blue:#0875df;--cyan:#23b8c7;--gold:#f2c94c;--bg:#f3f7fb;--card:#fff;--text:#14283d;--muted:#64788c;--line:#e1eaf2;--green:#17865b;--red:#b94b4b}
@@ -39,7 +39,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.9.1 COORDONNÉES PIXELS</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
+  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V7.0 MODULE MÉTAUX DU SOL</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
 </header>
 <main class="wrap">
   <div class="notice"><strong>Mode démonstration :</strong> les 100 lignes intégrées sont des données d’essai V5.7. Elles ne proviennent pas d’une acquisition satellite vérifiée et ne prouvent pas une fuite. Le module Landsat recherche des scènes et permet d’examiner leurs ressources (bandes, aperçus et métadonnées). La lecture raster expérimentale V6.0 est séparée des 100 lignes de démonstration.</div>
@@ -94,7 +94,43 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Données analysées <span class="pill" id="rowCount">100 lignes</span></h2>
   <div class="table-wrap"><table class="data"><thead><tr><th>Ligne</th><th>NDVI</th><th>Radar VV</th><th>Radar VH</th><th>Température (°C)</th></tr></thead><tbody id="dataBody"></tbody></table></div>
-  <div class="footer">ADI WATER LEAK FINDER V6.9.1 · Diagnostic QA strict, carte satellite géoréférencée et coordonnées GPS des pixels Landsat natifs. Les données V5.7 restent une démonstration.</div>
+  <div class="footer">ADI WATER LEAK FINDER V7.0 · Module de saisie et comparaison des analyses de métaux du sol. Les ppm doivent provenir de mesures réelles.</div>
+
+  <h2 class="section-title">ADI V7.0 — Analyses des métaux dans le sol (surface et profondeur jusqu’à 7 m)</h2>
+  <section class="card" id="soilMetalsModule">
+    <p class="small-note"><strong>Registre de résultats de laboratoire / terrain.</strong> Les concentrations sont saisies en ppm (mg/kg de sol sec) depuis un rapport d’analyse réel. Les satellites Landsat/Sentinel ne mesurent pas directement ces concentrations, en particulier en profondeur. Aucun résultat n’est estimé ou prérempli.</p>
+    <div class="landsat-grid">
+      <div class="field"><label for="metalSampleId">Identifiant du prélèvement</label><input id="metalSampleId" type="text" maxlength="60" placeholder="Ex. ADI-SOL-001"></div>
+      <div class="field"><label for="metalSampleDate">Date du prélèvement / rapport</label><input id="metalSampleDate" type="date"></div>
+      <div class="field"><label for="metalLayer">Couche étudiée</label><select id="metalLayer" style="width:100%;padding:10px;border:1px solid #cbd8e4;border-radius:8px"><option value="surface">Surface : 0–0,30 m</option><option value="depth_0_3_1">Profondeur : 0,30–1 m</option><option value="depth_1_3">Profondeur : 1–3 m</option><option value="depth_3_5">Profondeur : 3–5 m</option><option value="depth_5_7">Profondeur : 5–7 m</option></select></div>
+      <div class="field"><label for="metalDepth">Profondeur réelle du prélèvement (m)</label><input id="metalDepth" type="number" min="0" max="7" step="0.01" placeholder="Ex. 0,20"></div>
+      <div class="field"><label for="metalLat">Latitude GPS (facultatif)</label><input id="metalLat" type="number" min="-90" max="90" step="any" placeholder="Latitude"></div>
+      <div class="field"><label for="metalLon">Longitude GPS (facultatif)</label><input id="metalLon" type="number" min="-180" max="180" step="any" placeholder="Longitude"></div>
+      <div class="field"><label for="metalLab">Laboratoire / source du résultat</label><input id="metalLab" type="text" maxlength="100" placeholder="Nom du laboratoire ou référence du rapport"></div>
+      <div class="field"><label for="metalMethod">Méthode d’analyse (si connue)</label><input id="metalMethod" type="text" maxlength="100" placeholder="Ex. ICP-MS, XRF…"></div>
+    </div>
+    <h3 class="section-title" style="font-size:14px">Concentrations mesurées — ppm (mg/kg de sol sec)</h3>
+    <p class="small-note">Laisse vide tout métal non analysé. Ne saisis pas zéro pour une mesure inconnue ou sous la limite de quantification.</p>
+    <div class="landsat-grid">
+      <div class="field"><label for="metalFe">Fer (Fe)</label><input id="metalFe" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalCu">Cuivre (Cu)</label><input id="metalCu" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalPb">Plomb (Pb)</label><input id="metalPb" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalZn">Zinc (Zn)</label><input id="metalZn" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalAl">Aluminium (Al)</label><input id="metalAl" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalMn">Manganèse (Mn)</label><input id="metalMn" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalNi">Nickel (Ni)</label><input id="metalNi" type="number" min="0" step="any" placeholder="ppm"></div>
+      <div class="field"><label for="metalCr">Chrome (Cr)</label><input id="metalCr" type="number" min="0" step="any" placeholder="ppm"></div>
+    </div>
+    <div class="toolbar">
+      <button id="addMetalSample" type="button">Enregistrer le résultat</button>
+      <button id="exportMetalCsv" type="button" class="secondary">Exporter CSV métaux</button>
+      <button id="exportMetalJson" type="button" class="secondary">Exporter JSON métaux</button>
+      <button id="clearMetalSamples" type="button" class="dark">Effacer le registre</button>
+      <span id="metalStatus" class="status">Aucun résultat de laboratoire enregistré.</span>
+    </div>
+    <div class="table-wrap"><table class="data" style="min-width:1000px"><thead><tr><th>Prélèvement</th><th>Date</th><th>Couche</th><th>Profondeur (m)</th><th>Latitude</th><th>Longitude</th><th>Fe</th><th>Cu</th><th>Pb</th><th>Zn</th><th>Al</th><th>Mn</th><th>Ni</th><th>Cr</th><th>Source</th></tr></thead><tbody id="metalSamplesBody"><tr><td colspan="15" style="text-align:center">Aucune donnée réelle saisie.</td></tr></tbody></table></div>
+    <p class="small-note">Le registre est conservé dans la session de la page et peut être exporté en CSV/JSON. Les seuils de qualité ou de pollution ne sont pas universels : leur interprétation dépend du pays, du type de sol, de l’usage du terrain et de la méthode analytique. Les prélèvements en profondeur jusqu’à 7 m doivent être réalisés par des professionnels qualifiés avec les moyens de sécurité adaptés ; ne creuse pas et ne pénètre pas dans une excavation.</p>
+  </section>
 </main>
 <script>
 const demo=[];
@@ -234,6 +270,49 @@ $('landsatSearch').onclick=async()=>{
   }).join('');
  }catch(err){window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='Recherche échouée : aucune scène disponible pour l’analyse.';$('landsatStatus').textContent='Recherche non confirmée : '+err.message+'. Le relais Cloudflare Pages ou le catalogue Planetary Computer peut être indisponible. Vérifie le déploiement Cloudflare Pages et réessaie. Aucun résultat satellite n’a été validé.';$('landsatResults').textContent='Aucune donnée satellite importée. Le tableau V5.7 et ses données restent inchangés.'}
 };
+
+/* ADI V7.0 — saisie de résultats analytiques vérifiés, sans prédiction satellite de ppm. */
+(()=>{
+ const metalKeys=['Fe','Cu','Pb','Zn','Al','Mn','Ni','Cr'];
+ const metalNames={surface:'Surface 0–0,30 m',depth_0_3_1:'0,30–1 m',depth_1_3:'1–3 m',depth_3_5:'3–5 m',depth_5_7:'5–7 m'};
+ const samples=[];
+ const el=id=>document.getElementById(id);
+ const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const val=id=>el(id).value.trim();
+ const num=id=>val(id)===''?null:Number(val(id));
+ const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ function renderSamples(){
+  el('metalSamplesBody').innerHTML=samples.length?samples.map(s=>'<tr><td>'+safe(s.id)+'</td><td>'+safe(s.date)+'</td><td>'+safe(s.layerLabel)+'</td><td>'+s.depth.toFixed(2)+'</td><td>'+(s.latitude??'—')+'</td><td>'+(s.longitude??'—')+'</td>'+metalKeys.map(k=>'<td>'+(s.metals[k]===null?'—':s.metals[k])+'</td>').join('')+'<td>'+safe(s.source)+'</td></tr>').join(''):'<tr><td colspan="15" style="text-align:center">Aucune donnée réelle saisie.</td></tr>';
+  el('metalStatus').textContent=samples.length+' résultat(s) enregistré(s) dans cette session.';
+ }
+ el('addMetalSample').addEventListener('click',()=>{
+  const id=val('metalSampleId'),date=val('metalSampleDate'),layer=val('metalLayer'),depth=num('metalDepth'),latitude=num('metalLat'),longitude=num('metalLon'),source=val('metalLab');
+  if(!id||!source||depth===null||!Number.isFinite(depth)||depth<0||depth>7){el('metalStatus').textContent='Vérifie l’identifiant, la source et la profondeur réelle (0 à 7 m).';return}
+  const ranges={surface:[0,0.3],depth_0_3_1:[0.3,1],depth_1_3:[1,3],depth_3_5:[3,5],depth_5_7:[5,7]};
+  const range=ranges[layer];
+  if(!range||depth<range[0]||(layer==='surface'?depth>range[1]:depth>range[1])){el('metalStatus').textContent='La profondeur saisie ne correspond pas à la couche sélectionnée ('+(range?range.join('–'):'inconnue')+' m).';return}
+  if((latitude===null)!==(longitude===null)||(latitude!==null&&(!Number.isFinite(latitude)||latitude < -90||latitude>90||!Number.isFinite(longitude)||longitude < -180||longitude>180))){el('metalStatus').textContent='Renseigne les deux coordonnées GPS valides, ou laisse les deux vides.';return}
+  const metals={};let count=0;
+  for(const k of metalKeys){const n=num('metal'+k);if(n!==null&&(!Number.isFinite(n)||n<0)){el('metalStatus').textContent='Concentration invalide pour '+k+'.';return}metals[k]=n;if(n!==null)count++}
+  if(!count){el('metalStatus').textContent='Saisis au moins une concentration réellement mesurée.';return}
+  if(samples.some(s=>s.id.toLowerCase()===id.toLowerCase())){el('metalStatus').textContent='Cet identifiant de prélèvement existe déjà.';return}
+  samples.push({id,date,layer,layerLabel:metalNames[layer],depth,latitude,longitude,source,method:val('metalMethod'),unit:'ppm (mg/kg sol sec)',basis:'laboratory_or_field_measurement',metals});
+  renderSamples();
+  ['metalSampleId','metalSampleDate','metalDepth','metalLat','metalLon','metalLab','metalMethod',...metalKeys.map(k=>'metal'+k)].forEach(k=>el(k).value='');
+ });
+ el('exportMetalCsv').addEventListener('click',()=>{
+  if(!samples.length){el('metalStatus').textContent='Aucune donnée à exporter.';return}
+  const headers=['sample_id','date','layer','depth_m','latitude','longitude',...metalKeys.map(k=>k+'_ppm'),'source','method','unit'];
+  const lines=[headers.map(csvCell).join(','),...samples.map(s=>[s.id,s.date,s.layer,s.depth,s.latitude,s.longitude,...metalKeys.map(k=>s.metals[k]),s.source,s.method,s.unit].map(csvCell).join(','))];
+  const a=document.createElement('a'),u=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));a.href=u;a.download='ADI_V7_metaux_sol.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ });
+ el('exportMetalJson').addEventListener('click',()=>{
+  if(!samples.length){el('metalStatus').textContent='Aucune donnée à exporter.';return}
+  const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({version:'ADI V7.0',unit:'ppm (mg/kg de sol sec)',source_type:'analyses réelles saisies',samples},null,2)],{type:'application/json'}));a.href=u;a.download='ADI_V7_metaux_sol.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ });
+ el('clearMetalSamples').addEventListener('click',()=>{samples.length=0;renderSamples()});
+ renderSamples();
+})();
 </script>
 
 <script type="module">
