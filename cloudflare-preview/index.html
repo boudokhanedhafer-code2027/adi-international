@@ -440,7 +440,7 @@ rasterButton.addEventListener('click',async()=>{
  }
  ctx.putImageData(image,0,0);
  const counts=document.getElementById('terrainSignalCounts');
- if(counts)counts.textContent='Répartition NDMI relative — quartile supérieur : '+positive+' pixels · quartile inférieur : '+negative+' pixels (quartile inférieur) · intermédiaires : '+neutral+' · sans donnée : '+missing+'. Seuils calculés sur cette emprise, pas des seuils universels.';
+ if(counts)counts.textContent='Répartition NDMI relative — quartile supérieur : '+positive+' pixels · quartile inférieur : '+negative+' pixels · intermédiaires : '+neutral+' · sans donnée : '+missing+'. Seuils calculés sur cette emprise, pas des seuils universels.';
 }
   function drawTemperatureSignalMap(values,width,height){
    const canvas=document.getElementById('temperatureSignalCanvas');if(!canvas)return;
