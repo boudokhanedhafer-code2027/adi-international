@@ -39,7 +39,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.9 COORDONNÉES PIXELS</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
+  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.9.1 COORDONNÉES PIXELS</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
 </header>
 <main class="wrap">
   <div class="notice"><strong>Mode démonstration :</strong> les 100 lignes intégrées sont des données d’essai V5.7. Elles ne proviennent pas d’une acquisition satellite vérifiée et ne prouvent pas une fuite. Le module Landsat recherche des scènes et permet d’examiner leurs ressources (bandes, aperçus et métadonnées). La lecture raster expérimentale V6.0 est séparée des 100 lignes de démonstration.</div>
@@ -78,7 +78,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
     <div id="landsatResults" class="small-note">Les scènes trouvées apparaîtront ici.</div>
   </section>
 
-  <h2 class="section-title">Analyse raster, diagnostic QA, coordonnées pixels et carte satellite — V6.9</h2>
+  <h2 class="section-title">Analyse raster, diagnostic QA, coordonnées pixels et carte satellite — V6.9.1</h2>
   <section class="card">
     <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour B4, B5, B6, ST_B10, QA_PIXEL et QA_RADSAT. Lecture aux pixels natifs ; les emprises de plus de 4 096 pixels sont refusées, sans rééchantillonnage. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
     <div class="toolbar"><button id="analyzeLandsat" type="button" disabled>Analyser les pixels de la scène sélectionnée</button><span id="rasterSelection" class="status">Aucune scène sélectionnée.</span></div>
@@ -94,7 +94,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Données analysées <span class="pill" id="rowCount">100 lignes</span></h2>
   <div class="table-wrap"><table class="data"><thead><tr><th>Ligne</th><th>NDVI</th><th>Radar VV</th><th>Radar VH</th><th>Température (°C)</th></tr></thead><tbody id="dataBody"></tbody></table></div>
-  <div class="footer">ADI WATER LEAK FINDER V6.9 · Diagnostic QA strict, carte satellite géoréférencée et coordonnées GPS des pixels Landsat natifs. Les données V5.7 restent une démonstration.</div>
+  <div class="footer">ADI WATER LEAK FINDER V6.9.1 · Diagnostic QA strict, carte satellite géoréférencée et coordonnées GPS des pixels Landsat natifs. Les données V5.7 restent une démonstration.</div>
 </main>
 <script>
 const demo=[];
