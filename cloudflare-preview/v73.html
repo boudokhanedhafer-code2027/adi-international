@@ -38,7 +38,7 @@ function finitePixel(g,r,c){const v=g.values?.[0]?.[r]?.[c];if(v===null||v===und
 function percentile(a,q){if(!a.length)return NaN;const b=[...a].sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.floor((b.length-1)*q))];}
 function analyzeTemporalRasters(){
  const el=$('compareSummary'),a=el.dataset.A?JSON.parse(el.dataset.A):null,b=el.dataset.B?JSON.parse(el.dataset.B):null;
- if(!a?.grid||!b?.grid){$('candidateSummary').innerHTML='<div class="stat"><b>0</b>Candidat radar validé</div>';$('candidateList').textContent='En attente de deux rasters chargés.';return;}
+ if(!a||!b){$('candidateSummary').innerHTML='<div class="stat"><b>0</b>Candidat radar validé</div>';$('candidateList').textContent='En attente de deux rasters chargés.';return;}
  const ga=rasterData.A,gb=rasterData.B;if(!ga||!gb){$('candidateList').textContent='Les rasters chargés ne sont pas disponibles en mémoire. Recharge A et B.';return;}
  if(a.pol!==b.pol||a.id===b.id||rasterGridSignature(ga)!==rasterGridSignature(gb)){ $('candidateSummary').innerHTML='<div class="stat"><b>0</b>Candidat radar validé</div>';$('candidateList').textContent='Comparaison quantitative indisponible : les deux scènes ne partagent pas exactement la même grille géoréférencée, la même polarisation et des dates distinctes. Les rasters restent affichables séparément.';return;}
  const center=params(),half=.04,rows=ga.height,cols=ga.width;let samples=[];
