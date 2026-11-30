@@ -129,7 +129,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
       <button id="clearMetalSamples" type="button" class="dark">Effacer le registre</button>
       <span id="metalStatus" class="status">Aucun résultat de laboratoire enregistré.</span>
     </div>
-    <div class="table-wrap"><table class="data" style="min-width:1000px"><thead><tr><th>Prélèvement</th><th>Date</th><th>Couche</th><th>Profondeur (m)</th><th>Latitude</th><th>Longitude</th><th>Fe</th><th>Cu</th><th>Pb</th><th>Zn</th><th>Al</th><th>Mn</th><th>Ni</th><th>Cr</th><th>Source</th></tr></thead><tbody id="metalSamplesBody"><tr><td colspan="15" style="text-align:center">Aucune donnée réelle saisie.</td></tr></tbody></table></div>
+    <div class="table-wrap"><table class="data" style="min-width:1000px"><thead><tr><th>Prélèvement</th><th>Date</th><th>Couche</th><th>Profondeur (m)</th><th>Latitude</th><th>Longitude</th><th>Fe</th><th>Cu</th><th>Pb</th><th>Zn</th><th>Al</th><th>Mn</th><th>Ni</th><th>Cr</th><th>Source</th><th>Type de données</th></tr></thead><tbody id="metalSamplesBody"><tr><td colspan="16" style="text-align:center">Aucune donnée enregistrée. Utilise « Charger un exemple simulé » pour tester le module.</td></tr></tbody></table></div>
     <p class="small-note">Le registre est conservé dans la session de la page et peut être exporté en CSV/JSON. Les seuils de qualité ou de pollution ne sont pas universels : leur interprétation dépend du pays, du type de sol, de l’usage du terrain et de la méthode analytique. Les prélèvements en profondeur jusqu’à 7 m doivent être réalisés par des professionnels qualifiés avec les moyens de sécurité adaptés ; ne creuse pas et ne pénètre pas dans une excavation.</p>
   </section>
 </main>
@@ -283,7 +283,7 @@ $('landsatSearch').onclick=async()=>{
  const num=id=>val(id)===''?null:Number(val(id));
  const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
  function renderSamples(){
-  el('metalSamplesBody').innerHTML=samples.length?samples.map(s=>'<tr><td>'+safe(s.id)+'</td><td>'+safe(s.date)+'</td><td>'+safe(s.layerLabel)+'</td><td>'+s.depth.toFixed(2)+'</td><td>'+(s.latitude??'—')+'</td><td>'+(s.longitude??'—')+'</td>'+metalKeys.map(k=>'<td>'+(s.metals[k]===null?'—':s.metals[k])+'</td>').join('')+'<td>'+safe(s.source)+'</td></tr>').join(''):'<tr><td colspan="15" style="text-align:center">Aucune donnée enregistrée. Utilise « Charger un exemple simulé » pour tester le module.</td></tr>';
+  el('metalSamplesBody').innerHTML=samples.length?samples.map(s=>'<tr><td>'+safe(s.id)+'</td><td>'+safe(s.date)+'</td><td>'+safe(s.layerLabel)+'</td><td>'+s.depth.toFixed(2)+'</td><td>'+(s.latitude??'—')+'</td><td>'+(s.longitude??'—')+'</td>'+metalKeys.map(k=>'<td>'+(s.metals[k]===null?'—':s.metals[k])+'</td>').join('')+'<td>'+safe(s.source)+'</td><td>'+(s.basis==='synthetic_demo'?'<strong>SIMULÉ — TEST</strong>':'Résultat saisi')+'</td></tr>').join(''):'<tr><td colspan="16" style="text-align:center">Aucune donnée enregistrée. Utilise « Charger un exemple simulé » pour tester le module.</td></tr>';
   el('metalStatus').textContent=samples.length+' résultat(s) enregistré(s) dans cette session.';
  }
  el('loadMetalDemo').addEventListener('click',()=>{
