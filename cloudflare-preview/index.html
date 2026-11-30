@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#082b4c">
-<title>ADI WATER LEAK FINDER — V6.6 CARTE SATELLITE GÉORÉFÉRENCÉE</title>
+<title>ADI WATER LEAK FINDER — V6.7 DIAGNOSTIC QA</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 :root{--navy:#082b4c;--blue:#0875df;--cyan:#23b8c7;--gold:#f2c94c;--bg:#f3f7fb;--card:#fff;--text:#14283d;--muted:#64788c;--line:#e1eaf2;--green:#17865b;--red:#b94b4b}
@@ -39,7 +39,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.6 SATELLITE</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
+  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.7 DIAGNOSTIC QA</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
 </header>
 <main class="wrap">
   <div class="notice"><strong>Mode démonstration :</strong> les 100 lignes intégrées sont des données d’essai V5.7. Elles ne proviennent pas d’une acquisition satellite vérifiée et ne prouvent pas une fuite. Le module Landsat recherche des scènes et permet d’examiner leurs ressources (bandes, aperçus et métadonnées). La lecture raster expérimentale V6.0 est séparée des 100 lignes de démonstration.</div>
@@ -78,9 +78,9 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
     <div id="landsatResults" class="small-note">Les scènes trouvées apparaîtront ici.</div>
   </section>
 
-  <h2 class="section-title">Analyse raster et carte satellite géoréférencée — V6.6</h2>
+  <h2 class="section-title">Analyse raster, diagnostic QA et carte satellite — V6.7</h2>
   <section class="card">
-    <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour les bandes B4, B5, B6, QA_PIXEL et QA_RADSAT. Lecture aux pixels natifs ; les emprises de plus de 4 096 pixels sont refusées, sans rééchantillonnage. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
+    <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour B4, B5, B6, ST_B10, QA_PIXEL et QA_RADSAT. Lecture aux pixels natifs ; les emprises de plus de 4 096 pixels sont refusées, sans rééchantillonnage. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
     <div class="toolbar"><button id="analyzeLandsat" type="button" disabled>Analyser les pixels de la scène sélectionnée</button><span id="rasterSelection" class="status">Aucune scène sélectionnée.</span></div>
     <div id="rasterStatus" class="landsat-status">En attente d'une scène Landsat avec les bandes requises.</div>
     <div id="rasterResults" class="stats-wrap"></div>
@@ -94,7 +94,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Données analysées <span class="pill" id="rowCount">100 lignes</span></h2>
   <div class="table-wrap"><table class="data"><thead><tr><th>Ligne</th><th>NDVI</th><th>Radar VV</th><th>Radar VH</th><th>Température (°C)</th></tr></thead><tbody id="dataBody"></tbody></table></div>
-  <div class="footer">ADI WATER LEAK FINDER V6.6 · Carte satellite géoréférencée avec superposition des pixels Landsat natifs lorsque la lecture raster aboutit. Les données V5.7 restent une démonstration.</div>
+  <div class="footer">ADI WATER LEAK FINDER V6.7 · Diagnostic QA détaillé et carte satellite géoréférencée avec pixels Landsat natifs lorsque la lecture raster aboutit. Les données V5.7 restent une démonstration.</div>
 </main>
 <script>
 const demo=[];
@@ -374,14 +374,24 @@ rasterButton.addEventListener('click',async()=>{
   const n=reference.values.length;
   const ndvi=[],ndmi=[],mapValues=new Array(red.values.length).fill(null);
   const temperatureValues=[],temperatureMapValues=new Array(red.values.length).fill(null);
-  const qaCounts={qaPixelRejected:0,qaRadsatRejected:0,temperatureRadsatRejected:0,temperatureMissing:0,invalidReflectance:0,valid:0};
+  const qaCounts={qaPixelRejected:0,qaPixelFill:0,qaPixelCloudOrShadow:0,qaPixelConfidence:0,qaRadsatRejected:0,temperatureRadsatRejected:0,temperatureMissing:0,invalidReflectance:0,valid:0,qaPixelSamples:[],qaRadsatSamples:[]};
   // QA_PIXEL : bits 0–5 et confiances >= moyen (nuage, ombre, neige, cirrus).
   // QA_RADSAT : saturation B4/B5/B6 (bits 3/4/5) et occlusion terrain (bit 11).
   const radsatMask=(1<<3)|(1<<4)|(1<<5)|(1<<11);
   for(let i=0;i<n;i++){
-   const q=Number(qa.values[i]),qr=Number(qaRadsat.values[i]);
-   if(!Number.isInteger(q)||q<0||q>65535||(q&63)!==0||((q>>>8)&3)>=2||((q>>>10)&3)>=2||((q>>>12)&3)>=2||((q>>>14)&3)>=2){qaCounts.qaPixelRejected++;continue}
-   if(!Number.isInteger(qr)||qr<0||qr>65535){qaCounts.qaRadsatRejected++;qaCounts.temperatureMissing++;continue}
+   const rawQ=Number(qa.values[i]),rawQr=Number(qaRadsat.values[i]);
+   // QA Landsat : mots 16 bits non signés ; normaliser une éventuelle lecture Int16.
+   const q=Number.isFinite(rawQ)&&Number.isInteger(rawQ)?(rawQ&0xffff):NaN;
+   const qr=Number.isFinite(rawQr)&&Number.isInteger(rawQr)?(rawQr&0xffff):NaN;
+   if(qaCounts.qaPixelSamples.length<12)qaCounts.qaPixelSamples.push(Number.isFinite(q)?q:String(rawQ));
+   if(!Number.isInteger(q)){qaCounts.qaPixelRejected++;qaCounts.qaPixelFill++;continue}
+   if((q&1)!==0){qaCounts.qaPixelRejected++;qaCounts.qaPixelFill++;continue}
+   const qaFlags=q&0x003e;
+   const confidenceRejected=((q>>>8)&3)>=2||((q>>>10)&3)>=2||((q>>>12)&3)>=2||((q>>>14)&3)>=2;
+   if(qaFlags!==0){qaCounts.qaPixelRejected++;qaCounts.qaPixelCloudOrShadow++;continue}
+   if(confidenceRejected){qaCounts.qaPixelRejected++;qaCounts.qaPixelConfidence++;continue}
+   if(!Number.isInteger(qr)){qaCounts.qaRadsatRejected++;qaCounts.temperatureMissing++;continue}
+   if(qaCounts.qaRadsatSamples.length<12)qaCounts.qaRadsatSamples.push(qr);
    // QA_RADSAT bit 8 = saturation thermique B10 ; bit 11 = occlusion terrain.
    if((qr&((1<<8)|(1<<11)))!==0)qaCounts.temperatureRadsatRejected++;
    else{
@@ -441,7 +451,8 @@ rasterButton.addEventListener('click',async()=>{
    ctx.putImageData(image,0,0);
    document.getElementById('temperatureSignalCounts').textContent='Minimum : '+min.toFixed(2)+' °C · Maximum : '+max.toFixed(2)+' °C · Pixels thermiques valides : '+valid.length+' · sans mesure : '+missing+'. Palette relative à cette scène.';
   }
-  const s1=stats(ndvi),s2=stats(ndmi),sTemp=stats(temperatureValues);
+  const statsValues=values=>{const a=values.filter(Number.isFinite);if(!a.length)return null;const mean=a.reduce((sum,v)=>sum+v,0)/a.length;return{n:a.length,mean,min:Math.min(...a),max:Math.max(...a)}};
+  const s1=statsValues(ndvi),s2=statsValues(ndmi),sTemp=statsValues(temperatureValues);
   const thermalWidth=red.window[2]-red.window[0];
   const temperatureRows=temperatureMapValues.map((v,i)=>Number.isFinite(v)?'<tr><td>'+(i+1)+'</td><td>'+Math.floor(i/thermalWidth+1)+'</td><td>'+(i%thermalWidth+1)+'</td><td>'+v.toFixed(2)+'</td></tr>':'').join('');
   rasterResults.innerHTML='<div class="card" style="margin-bottom:14px"><strong>Carte satellite — résultats positionnés géographiquement</strong><p class="small-note">Le fond satellite sert de référence visuelle. Les couches NDMI et température sont superposées à leur emprise géographique calculée depuis le CRS, la fenêtre et les dimensions natives du GeoTIFF. Active ou désactive chaque couche dans le contrôle de la carte.</p><div id="georefSatelliteMap" style="height:440px;width:100%;border:1px solid #cbd8e4;border-radius:10px;z-index:0"></div><div class="small-note" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px"><span>🔵 NDMI relativement élevé</span><span>🟠 NDMI relativement faible</span><span>⚪ NDMI intermédiaire</span><span>🌡️ Couche thermique relative</span><span>⬜ Transparent : sans donnée valide</span></div><p class="small-note">Le contour indique la zone cible demandée. L’emprise colorée correspond à la fenêtre réellement lue. Les couleurs ne représentent pas une fuite confirmée.</p></div><table class="stats"><thead><tr><th>Indicateur raster réel</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th><th>Pixels valides</th></tr></thead><tbody>'+
@@ -451,12 +462,12 @@ rasterButton.addEventListener('click',async()=>{
    '<div class="card" style="margin-top:14px"><strong>Carte thermique — température de surface</strong><p class="small-note">Bande Landsat ST_B10 convertie en °C pour chaque pixel thermique valide. La palette montre les températures relatives à la scène. Les cellules sans mesure sont transparentes.</p><canvas id="temperatureSignalCanvas" style="display:block;width:100%;max-height:420px;object-fit:contain;image-rendering:pixelated;background:#edf2f6;border:1px solid #d6e1ea;border-radius:8px"></canvas><p id="temperatureSignalCounts" class="small-note"></p><p class="small-note"><strong>Résolution :</strong> le produit ST est livré sur une grille de 30 m, mais la résolution native du capteur thermique TIRS est d’environ 100 m. Les cellules voisines ne sont donc pas des mesures thermiques indépendantes à 30 m.</p></div>'+
    '<div class="card" style="margin-top:14px"><strong>Température de chaque pixel thermique valide</strong><div class="table-wrap" style="max-height:300px"><table class="data"><thead><tr><th>Pixel</th><th>Ligne</th><th>Colonne</th><th>Température °C</th></tr></thead><tbody>'+temperatureRows+'</tbody></table></div><p class="small-note">Températures valides : '+(sTemp?.n||0)+' · sans mesure : '+qaCounts.temperatureMissing+' · pixels masqués par saturation thermique/occlusion : '+qaCounts.temperatureRadsatRejected+'.</p></div>'+
    '<div class="card" style="margin-top:14px"><strong>Carte image des signaux de surface</strong><p class="small-note">Chaque cellule représente un pixel Landsat natif de la zone analysée. Bleu : NDMI relativement élevé ; orange : NDMI relativement faible ; gris : valeurs intermédiaires. Les couleurs comparent les pixels de cette scène entre eux.</p><canvas id="terrainSignalCanvas" style="display:block;width:100%;max-height:420px;object-fit:contain;image-rendering:pixelated;background:#edf2f6;border:1px solid #d6e1ea;border-radius:8px"></canvas><p id="terrainSignalCounts" class="small-note">Calcul des signaux…</p><p class="small-note"><strong>Attention :</strong> « positif » et « négatif » décrivent uniquement des valeurs NDMI relatives. Ce ne sont pas des points de fuite confirmés, ni des mesures directes d’eau souterraine.</p></div>'+
-   '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Surface cible : '+geometry.area.toFixed(0)+' m² (carré approx. '+geometry.side.toFixed(1)+' m de côté) · Emprise demandée : '+bbox.map(v=>v.toFixed(6)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
+   '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Surface cible : '+geometry.area.toFixed(0)+' m² (carré approx. '+geometry.side.toFixed(1)+' m de côté) · Emprise demandée : '+bbox.map(v=>v.toFixed(6)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · QA_PIXEL remplissage : '+qaCounts.qaPixelFill+' · QA_PIXEL nuage/ombre/neige/cirrus : '+qaCounts.qaPixelCloudOrShadow+' · QA_PIXEL confiance moyenne/élevée : '+qaCounts.qaPixelConfidence+' · QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Exemples QA_PIXEL : '+esc(qaCounts.qaPixelSamples.join(', '))+'. Exemples QA_RADSAT : '+esc(qaCounts.qaRadsatSamples.join(', '))+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
    '<p class="small-note"><strong>Interprétation :</strong> indices de surface uniquement. Ils ne détectent ni ne confirment une canalisation ou une fuite souterraine.</p>';
   drawTerrainSignalMap(mapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
   drawTemperatureSignalMap(temperatureMapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
   await renderGeoreferencedSatelliteMap({reference:red,proj4,geometry,ndmiCanvas:document.getElementById("terrainSignalCanvas"),thermalCanvas:document.getElementById("temperatureSignalCanvas")});
-  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus après contrôles QA ; '+(sTemp?.n||0)+' températures de surface valides.';
+  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus ; remplissage QA_PIXEL : '+qaCounts.qaPixelFill+' ; nuages/ombres/neige/cirrus : '+qaCounts.qaPixelCloudOrShadow+' ; confiance QA_PIXEL : '+qaCounts.qaPixelConfidence+' ; QA_RADSAT : '+qaCounts.qaRadsatRejected+' ; réflectance invalide : '+qaCounts.invalidReflectance+' ; températures valides : '+(sTemp?.n||0)+'.';
  }catch(err){
   rasterStatus.textContent='Échec à l’étape « '+rasterStage+' » — '+(err?.name||'Erreur')+' : '+(err?.message||String(err))+'. Aucun résultat raster validé.';
  }finally{rasterButton.disabled=false}
