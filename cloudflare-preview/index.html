@@ -122,7 +122,8 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
       <div class="field"><label for="metalCr">Chrome (Cr)</label><input id="metalCr" type="number" min="0" step="any" placeholder="ppm"></div>
     </div>
     <div class="toolbar">
-      <button id="addMetalSample" type="button">Enregistrer le résultat</button>
+      <button id="addMetalSample" type="button">Enregistrer le résultat réel</button>
+      <button id="loadMetalDemo" type="button" class="secondary">Charger un exemple simulé</button>
       <button id="exportMetalCsv" type="button" class="secondary">Exporter CSV métaux</button>
       <button id="exportMetalJson" type="button" class="secondary">Exporter JSON métaux</button>
       <button id="clearMetalSamples" type="button" class="dark">Effacer le registre</button>
@@ -282,9 +283,21 @@ $('landsatSearch').onclick=async()=>{
  const num=id=>val(id)===''?null:Number(val(id));
  const csvCell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
  function renderSamples(){
-  el('metalSamplesBody').innerHTML=samples.length?samples.map(s=>'<tr><td>'+safe(s.id)+'</td><td>'+safe(s.date)+'</td><td>'+safe(s.layerLabel)+'</td><td>'+s.depth.toFixed(2)+'</td><td>'+(s.latitude??'—')+'</td><td>'+(s.longitude??'—')+'</td>'+metalKeys.map(k=>'<td>'+(s.metals[k]===null?'—':s.metals[k])+'</td>').join('')+'<td>'+safe(s.source)+'</td></tr>').join(''):'<tr><td colspan="15" style="text-align:center">Aucune donnée réelle saisie.</td></tr>';
+  el('metalSamplesBody').innerHTML=samples.length?samples.map(s=>'<tr><td>'+safe(s.id)+'</td><td>'+safe(s.date)+'</td><td>'+safe(s.layerLabel)+'</td><td>'+s.depth.toFixed(2)+'</td><td>'+(s.latitude??'—')+'</td><td>'+(s.longitude??'—')+'</td>'+metalKeys.map(k=>'<td>'+(s.metals[k]===null?'—':s.metals[k])+'</td>').join('')+'<td>'+safe(s.source)+'</td></tr>').join(''):'<tr><td colspan="15" style="text-align:center">Aucune donnée enregistrée. Utilise « Charger un exemple simulé » pour tester le module.</td></tr>';
   el('metalStatus').textContent=samples.length+' résultat(s) enregistré(s) dans cette session.';
  }
+ el('loadMetalDemo').addEventListener('click',()=>{
+  if(samples.some(s=>s.id==='SIM-TEST-001')){el('metalStatus').textContent='L’exemple simulé est déjà chargé. Efface le registre pour recommencer.';return}
+  samples.push({
+   id:'SIM-TEST-001',date:'2026-11-30',layer:'surface',layerLabel:metalNames.surface,depth:0.15,
+   latitude:null,longitude:null,source:'DONNÉES SIMULÉES — aucun prélèvement réel',
+   method:'Jeu fictif pour test logiciel uniquement',unit:'ppm (mg/kg sol sec)',
+   basis:'synthetic_demo',dataType:'SIMULÉ — NE PAS INTERPRÉTER COMME MESURE',
+   metals:{Fe:12500,Cu:24,Pb:12,Zn:68,Al:5400,Mn:210,Ni:18,Cr:22}
+  });
+  renderSamples();
+  el('metalStatus').textContent='Exemple SIMULÉ chargé. Ces nombres sont fictifs : ils ne décrivent pas le marché d’Abobo et ne constituent pas une analyse du sol.';
+ });
  el('addMetalSample').addEventListener('click',()=>{
   const id=val('metalSampleId'),date=val('metalSampleDate'),layer=val('metalLayer'),depth=num('metalDepth'),latitude=num('metalLat'),longitude=num('metalLon'),source=val('metalLab');
   if(!id||!source||depth===null||!Number.isFinite(depth)||depth<0||depth>7){el('metalStatus').textContent='Vérifie l’identifiant, la source et la profondeur réelle (0 à 7 m).';return}
@@ -302,13 +315,13 @@ $('landsatSearch').onclick=async()=>{
  });
  el('exportMetalCsv').addEventListener('click',()=>{
   if(!samples.length){el('metalStatus').textContent='Aucune donnée à exporter.';return}
-  const headers=['sample_id','date','layer','depth_m','latitude','longitude',...metalKeys.map(k=>k+'_ppm'),'source','method','unit'];
-  const lines=[headers.map(csvCell).join(','),...samples.map(s=>[s.id,s.date,s.layer,s.depth,s.latitude,s.longitude,...metalKeys.map(k=>s.metals[k]),s.source,s.method,s.unit].map(csvCell).join(','))];
+  const headers=['sample_id','date','layer','depth_m','latitude','longitude',...metalKeys.map(k=>k+'_ppm'),'source','method','unit','data_type'];
+  const lines=[headers.map(csvCell).join(','),...samples.map(s=>[s.id,s.date,s.layer,s.depth,s.latitude,s.longitude,...metalKeys.map(k=>s.metals[k]),s.source,s.method,s.unit,s.basis==='synthetic_demo'?'SIMULATED_DEMO':'USER_ENTERED_RESULT'].map(csvCell).join(','))];
   const a=document.createElement('a'),u=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));a.href=u;a.download='ADI_V7_metaux_sol.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
  });
  el('exportMetalJson').addEventListener('click',()=>{
   if(!samples.length){el('metalStatus').textContent='Aucune donnée à exporter.';return}
-  const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({version:'ADI V7.0',unit:'ppm (mg/kg de sol sec)',source_type:'analyses réelles saisies',samples},null,2)],{type:'application/json'}));a.href=u;a.download='ADI_V7_metaux_sol.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+  const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify({version:'ADI V7.0',unit:'ppm (mg/kg de sol sec)',notice:'Les lignes SIMULATED_DEMO sont fictives et ne sont pas des mesures de terrain.',samples},null,2)],{type:'application/json'}));a.href=u;a.download='ADI_V7_metaux_sol.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
  });
  el('clearMetalSamples').addEventListener('click',()=>{samples.length=0;renderSamples()});
  renderSamples();
