@@ -1,29 +1,50 @@
 export async function onRequest({ request }) {
   const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "content-type" };
   if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+  const dataset = "SW_OPER_MAGA_LR_1B";
+  const base = "https://vires.services/hapi";
+  const json = (body, status=200) => Response.json(body, { status, headers: { ...cors, "cache-control": "public, max-age=300" } });
   try {
     const u = new URL(request.url);
+    const infoUrl = base + "/info?" + new URLSearchParams({ dataset });
+    const infoRes = await fetch(infoUrl, { headers: { accept: "application/json" } });
+    const infoText = await infoRes.text();
+    let info;
+    try { info = JSON.parse(infoText); } catch { return json({ error: "Réponse HAPI /info illisible.", upstreamStatus: infoRes.status, details: infoText.slice(0, 700) }, 502); }
+    if (!infoRes.ok || !info.startDate || !info.stopDate || !Array.isArray(info.parameters)) {
+      return json({ error: "Métadonnées Swarm indisponibles.", upstreamStatus: infoRes.status, details: info.status?.message || infoText.slice(0, 500) }, 502);
+    }
+    if (u.searchParams.get("info") === "1") {
+      return json({ source: "ESA VirES HAPI", dataset, startDate: info.startDate, stopDate: info.stopDate, parameters: info.parameters.map(p => p.name), description: info.description || "" });
+    }
     const lat = Number(u.searchParams.get("lat")), lon = Number(u.searchParams.get("lon"));
     const start = u.searchParams.get("start"), stop = u.searchParams.get("stop");
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return Response.json({ error: "Coordonnées invalides." }, { status: 400, headers: cors });
-    const a = Date.parse(start), b = Date.parse(stop);
-    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a || b-a > 48*3600*1000) return Response.json({ error: "Période invalide : maximum 48 heures." }, { status: 400, headers: cors });
-    const base = "https://vires.services/hapi/data";
-    const q = new URLSearchParams({ dataset: "SW_OPER_MAGA_LR_1B", parameters: "Timestamp,Latitude,Longitude,F,F_res_Model", start, stop, format: "json" });
-    const upstream = await fetch(base + "?" + q.toString(), { headers: { "accept": "application/json" } });
-    if (!upstream.ok) return Response.json({ error: "Service Swarm indisponible : HTTP " + upstream.status }, { status: 502, headers: cors });
-    const payload = await upstream.json();
-    const names = (payload.parameters || []).map(p => p.name);
-    const idx = Object.fromEntries(["Timestamp","Latitude","Longitude","F","F_res_Model"].map(k => [k, names.indexOf(k)]));
-    if (idx.Timestamp < 0 || idx.Latitude < 0 || idx.Longitude < 0) return Response.json({ error: "Format HAPI inattendu.", details: names }, { status: 502, headers: cors });
-    const radius = Number(u.searchParams.get("radius") || 3);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return json({ error: "Coordonnées invalides." }, 400);
+    const a = Date.parse(start), b = Date.parse(stop), availableStart = Date.parse(info.startDate), availableStop = Date.parse(info.stopDate);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a || b-a > 48*3600*1000) return json({ error: "Période invalide : maximum 48 heures." }, 400);
+    if (a < availableStart || b > availableStop) return json({ error: "Période hors disponibilité des données Swarm.", availableStart: info.startDate, availableStop: info.stopDate, requestedStart: start, requestedStop: stop }, 400);
+    const radius = Number(u.searchParams.get("radius") || 250);
+    if (![100, 250, 500].includes(radius)) return json({ error: "Rayon invalide. Valeurs autorisées : 100, 250 ou 500 km." }, 400);
+    const names = info.parameters.map(p => p.name);
+    const wanted = ["Timestamp", "Latitude", "Longitude", "F", "F_res_Model"];
+    const idx = Object.fromEntries(wanted.map(k => [k, names.indexOf(k)]));
+    if (["Timestamp", "Latitude", "Longitude", "F"].some(k => idx[k] < 0)) return json({ error: "Paramètres requis absents des métadonnées HAPI.", availableParameters: names }, 502);
+    const q = new URLSearchParams({ dataset, parameters: wanted.join(","), start, stop, format: "json" });
+    const upstream = await fetch(base + "/data?" + q.toString(), { headers: { accept: "application/json" } });
+    const raw = await upstream.text();
+    if (!upstream.ok) return json({ error: "Service Swarm /data indisponible.", upstreamStatus: upstream.status, details: raw.slice(0, 900) }, 502);
+    let payload;
+    try { payload = JSON.parse(raw); } catch { return json({ error: "La réponse HAPI /data n'est pas un JSON valide.", details: raw.slice(0, 700) }, 502); }
+    const rows = Array.isArray(payload) ? payload : (Array.isArray(payload.data) ? payload.data : null);
+    if (!rows) return json({ error: "Format HAPI /data inattendu : tableau de mesures absent.", responseKeys: Object.keys(payload || {}), hapiStatus: payload.status || null, details: JSON.stringify(payload).slice(0, 700) }, 502);
     const rad = d => d * Math.PI / 180;
     const distance = (la,lo) => { const d1=rad(la-lat),d2=rad(lo-lon),x=Math.sin(d1/2)**2+Math.cos(rad(lat))*Math.cos(rad(la))*Math.sin(d2/2)**2; return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x)); };
-    const rows = (payload.data || []).map(row => ({
-      time: row[idx.Timestamp], latitude: Number(row[idx.Latitude]), longitude: Number(row[idx.Longitude]),
-      field_nT: idx.F>=0 && row[idx.F]!==null && row[idx.F]!=="" ? Number(row[idx.F]) : null, residual_nT: idx.F_res_Model>=0 && row[idx.F_res_Model]!==null && row[idx.F_res_Model]!=="" ? Number(row[idx.F_res_Model]) : null
-    })).filter(p => Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && distance(p.latitude,p.longitude) <= radius)
+    const numberOrNull = v => v === null || v === undefined || v === "" ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
+    const records = rows.map(row => {
+      if (!Array.isArray(row)) return null;
+      return { time: row[idx.Timestamp], latitude: numberOrNull(row[idx.Latitude]), longitude: numberOrNull(row[idx.Longitude]), field_nT: numberOrNull(row[idx.F]), residual_nT: idx.F_res_Model >= 0 ? numberOrNull(row[idx.F_res_Model]) : null };
+    }).filter(p => p && p.time && Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && distance(p.latitude,p.longitude) <= radius)
       .filter((p,i) => i % 10 === 0);
-    return Response.json({ source:"ESA VirES Swarm HAPI", dataset:"SW_OPER_MAGA_LR_1B", satellite:"Swarm A", center:{lat,lon}, radius_km:radius, start, stop, count:rows.length, records:rows, notice:"Mesures magnétiques en orbite à l'échelle régionale. Elles ne localisent pas des objets enterrés." }, { headers: { ...cors, "cache-control":"public, max-age=300" } });
-  } catch (e) { return Response.json({ error: e.message || "Erreur Swarm." }, { status:500, headers:cors }); }
+    return json({ source: "ESA VirES Swarm HAPI", dataset, satellite: "Swarm A", center: { lat, lon }, radius_km: radius, start, stop, availableStart: info.startDate, availableStop: info.stopDate, count: records.length, records, notice: "Mesures magnétiques en orbite à l'échelle régionale. Elles ne localisent pas des objets enterrés." });
+  } catch (e) { return json({ error: e?.message || "Erreur Swarm." }, 500); }
 }
