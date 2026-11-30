@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#082b4c">
-<title>ADI WATER LEAK FINDER — V6.3 LANDSAT · PLANETARY COMPUTER</title>
+<title>ADI WATER LEAK FINDER — V6.4 LANDSAT · PLANETARY COMPUTER</title>
 <style>
 :root{--navy:#082b4c;--blue:#0875df;--cyan:#23b8c7;--gold:#f2c94c;--bg:#f3f7fb;--card:#fff;--text:#14283d;--muted:#64788c;--line:#e1eaf2;--green:#17865b;--red:#b94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif}
@@ -343,7 +343,7 @@ rasterButton.addEventListener('click',async()=>{
    throw new Error('Les GeoTIFF des bandes ne partagent pas exactement le même CRS, la même emprise, la même fenêtre de pixels et la même résolution. Calcul pixel à pixel annulé.');
   }
   const n=reference.values.length;
-  const ndvi=[],ndmi=[];
+  const ndvi=[],ndmi=[],mapValues=new Array(red.values.length).fill(null);
   const qaCounts={qaPixelRejected:0,qaRadsatRejected:0,invalidReflectance:0,valid:0};
   // QA_PIXEL : bits 0–5 et confiances >= moyen (nuage, ombre, neige, cirrus).
   // QA_RADSAT : saturation B4/B5/B6 (bits 3/4/5) et occlusion terrain (bit 11).
@@ -358,15 +358,37 @@ rasterButton.addEventListener('click',async()=>{
    if(!Number.isFinite(rv)||!Number.isFinite(nv)||!Number.isFinite(sv)||rv+nv<=0||nv+sv<=0){qaCounts.invalidReflectance++;continue}
    const vi=(nv-rv)/(nv+rv),mi=(nv-sv)/(nv+sv);
    if(!Number.isFinite(vi)||vi < -1||vi > 1||!Number.isFinite(mi)||mi < -1||mi > 1){qaCounts.invalidReflectance++;continue}
-   ndvi.push(vi);ndmi.push(mi);qaCounts.valid++;
+   ndvi.push(vi);ndmi.push(mi);mapValues[i]=mi;qaCounts.valid++;
   }
   if(!ndvi.length||!ndmi.length) throw new Error('Aucun pixel valide après QA_PIXEL, QA_RADSAT et contrôles de réflectance. Essaie une autre date ou une zone plus petite.');
+  function drawTerrainSignalMap(values,width,height){
+ const canvas=document.getElementById('terrainSignalCanvas');if(!canvas)return;
+ const valid=values.filter(Number.isFinite).sort((a,b)=>a-b);
+ if(!valid.length)return;
+ const quantile=q=>valid[Math.min(valid.length-1,Math.floor((valid.length-1)*q))];
+ const low=quantile(.25),high=quantile(.75),ctx=canvas.getContext('2d');
+ canvas.width=width;canvas.height=height;
+ const image=ctx.createImageData(width,height);let positive=0,negative=0,neutral=0,missing=0;
+ for(let i=0;i<values.length;i++){
+  const p=i*4,v=values[i];
+  if(!Number.isFinite(v)){image.data[p+3]=0;missing++;continue}
+  if(v>=high){image.data[p]=0;image.data[p+1]=155;image.data[p+2]=205;positive++}
+  else if(v<=low){image.data[p]=230;image.data[p+1]=145;image.data[p+2]=45;negative++}
+  else{image.data[p]=145;image.data[p+1]=160;image.data[p+2]=175;neutral++}
+  image.data[p+3]=255;
+ }
+ ctx.putImageData(image,0,0);
+ const counts=document.getElementById('terrainSignalCounts');
+ if(counts)counts.textContent='Signaux relatifs NDMI — positifs : '+positive+' pixels (quartile supérieur) · négatifs : '+negative+' pixels (quartile inférieur) · intermédiaires : '+neutral+' · sans donnée : '+missing+'. Seuils calculés sur cette emprise, pas des seuils universels.';
+}
   const s1=stats(ndvi),s2=stats(ndmi);
   rasterResults.innerHTML='<table class="stats"><thead><tr><th>Indicateur raster réel</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th><th>Pixels valides</th></tr></thead><tbody>'+
    '<tr><td>NDVI (B5/B4)</td><td>'+fmt(s1.mean)+'</td><td>'+fmt(s1.min)+'</td><td>'+fmt(s1.max)+'</td><td>'+s1.n+'</td></tr>'+
    '<tr><td>NDMI (B5/B6)</td><td>'+fmt(s2.mean)+'</td><td>'+fmt(s2.min)+'</td><td>'+fmt(s2.max)+'</td><td>'+s2.n+'</td></tr></tbody></table>'+
+   '<div class="card" style="margin-top:14px"><strong>Carte image des signaux de surface</strong><p class="small-note">Chaque cellule représente un pixel Landsat natif de la zone analysée. Bleu : NDMI relativement élevé ; orange : NDMI relativement faible ; gris : valeurs intermédiaires. Les couleurs comparent les pixels de cette scène entre eux.</p><canvas id="terrainSignalCanvas" style="display:block;width:100%;max-height:420px;object-fit:contain;image-rendering:pixelated;background:#edf2f6;border:1px solid #d6e1ea;border-radius:8px"></canvas><p id="terrainSignalCounts" class="small-note">Calcul des signaux…</p><p class="small-note"><strong>Attention :</strong> « positif » et « négatif » décrivent uniquement des valeurs NDMI relatives. Ce ne sont pas des points de fuite confirmés, ni des mesures directes d’eau souterraine.</p></div>'+
    '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Surface cible : '+geometry.area.toFixed(0)+' m² (carré approx. '+geometry.side.toFixed(1)+' m de côté) · Emprise demandée : '+bbox.map(v=>v.toFixed(6)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
    '<p class="small-note"><strong>Interprétation :</strong> indices de surface uniquement. Ils ne détectent ni ne confirment une canalisation ou une fuite souterraine.</p>';
+  drawTerrainSignalMap(mapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
   rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus après contrôles QA.';
  }catch(err){
   rasterStatus.textContent='Échec à l’étape « '+rasterStage+' » — '+(err?.name||'Erreur')+' : '+(err?.message||String(err))+'. Aucun résultat raster validé.';
