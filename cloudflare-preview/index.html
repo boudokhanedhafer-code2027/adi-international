@@ -57,12 +57,12 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Module satellite — Landsat 8 / Landsat 9</h2>
   <section class="card">
-    <p class="small-note">Choisis la zone pilote maintenant ou plus tard. La recherche interroge le catalogue Microsoft Planetary Computer Landsat Collection 2 Level-2. Les fichiers sont signés temporairement en lecture seule ; aucun token USGS n'est requis. Les coordonnées définissent une petite emprise rectangulaire autour du centre choisi.</p>
+    <p class="small-note">Choisis la zone pilote maintenant ou plus tard. La recherche interroge le catalogue Microsoft Planetary Computer Landsat Collection 2 Level-2. Les fichiers sont signés temporairement en lecture seule ; aucun token USGS n'est requis. X (longitude) et Y (latitude) définissent le centre de la zone. La surface en m² est convertie en une emprise carrée approximative ; les dimensions et coordonnées calculées sont affichées avant la recherche.</p>
     <div class="landsat-grid">
       <div class="field"><label for="pilotName">Nom de la zone pilote</label><input id="pilotName" type="text" placeholder="Ex. marché central d'Abobo" value=""></div>
       <div class="field"><label for="pilotLat">Latitude du centre</label><input id="pilotLat" type="number" step="any" placeholder="Ex. 5.42"></div>
       <div class="field"><label for="pilotLon">Longitude du centre</label><input id="pilotLon" type="number" step="any" placeholder="Ex. -4.02"></div>
-      <div class="field"><label for="pilotSize">Demi-largeur de la zone (degrés)</label><input id="pilotSize" type="number" min="0.001" max="2" step="0.001" value="0.03"></div>
+      <div class="field"><label for="pilotArea">Surface de prospection (m²)</label><input id="pilotArea" type="number" min="100" max="100000000" step="100" value="1000"></div><div class="field"><label>Dimensions estimées (zone carrée)</label><input id="pilotDimensions" type="text" value="31,6 m × 31,6 m" readonly></div>
       <div class="field"><label for="pilotStart">Date de début</label><input id="pilotStart" type="date" value="2025-01-01"></div>
       <div class="field"><label for="pilotEnd">Date de fin</label><input id="pilotEnd" type="date" value="2026-11-28"></div>
       <div class="field"><label for="pilotCloud">Nuages maximum (%)</label><input id="pilotCloud" type="number" min="0" max="100" value="30"></div>
@@ -160,6 +160,22 @@ window.addEventListener('resize',()=>render());render();
 
 /* V6.1 : recherche Planetary Computer, signature temporaire et échantillonnage raster réel séparé de la démonstration. */
 const stacEndpoint='/api/landsat-search'; // Relais Cloudflare Pages Function.
+function getProspectGeometry(lat,lon,area){
+ if(!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||!Number.isFinite(area)||area<100||area>100000000)throw new Error('Coordonnées ou surface invalides. Surface autorisée : 100 à 100 000 000 m².');
+ const side=Math.sqrt(area),halfLat=side/(2*110574),cos=Math.cos(lat*Math.PI/180);
+ if(Math.abs(cos)<0.01)throw new Error('La conversion longitude/mètres est instable à cette latitude.');
+ const halfLon=side/(2*111320*cos);
+ const bbox=[lon-halfLon,lat-halfLat,lon+halfLon,lat+halfLat];
+ if(bbox[0]<-180||bbox[2]>180||bbox[1]<-90||bbox[3]>90)throw new Error('La zone calculée dépasse les limites géographiques.');
+ return {bbox,side,halfLat,halfLon,area};
+}
+function updateProspectDimensions(){
+ const lat=Number($('pilotLat').value),area=Number($('pilotArea').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(area)||area<100){$('pilotDimensions').value='Renseigne le centre et une surface valide';return}
+ const side=Math.sqrt(area);
+ $('pilotDimensions').value=fmt(side,1)+' m × '+fmt(side,1)+' m (carré approx.)';
+}
+['pilotLat','pilotLon','pilotArea'].forEach(id=>$(id).addEventListener('input',updateProspectDimensions));
 function safeText(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeLandsatAssetUrl(value){
  try{
@@ -197,13 +213,13 @@ async function inspectLandsatScene(index){
   $('analyzeLandsat').disabled=true;
  }
 }
-$('aboboExample').onclick=()=>{$('pilotName').value='Marché central d’Abobo — exemple à confirmer';$('pilotLat').value='5.416';$('pilotLon').value='-4.020';$('pilotSize').value='0.03';$('landsatStatus').textContent='Exemple de zone chargé. Vérifie le nom et les coordonnées avant de lancer la recherche.'};
+$('aboboExample').onclick=()=>{$('pilotName').value='Marché central d’Abobo — exemple à confirmer';$('pilotLat').value='5.416';$('pilotLon').value='-4.020';$('pilotArea').value='1000';updateProspectDimensions();$('landsatStatus').textContent='Exemple de zone chargé. Vérifie le nom et les coordonnées avant de lancer la recherche.'};
 $('clearLandsat').onclick=()=>{window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='En attente d’une scène Landsat avec les bandes requises.';$('rasterResults').innerHTML='';$('landsatResults').textContent='Résultats effacés.';$('landsatStatus').textContent='Aucune recherche satellite affichée.'};
 $('landsatSearch').onclick=async()=>{
- const latText=$('pilotLat').value.trim(),lonText=$('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),size=Number($('pilotSize').value),cloud=Number($('pilotCloud').value),start=$('pilotStart').value,end=$('pilotEnd').value,limit=Number($('pilotLimit').value);
- if(!latText||!lonText||!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||!Number.isFinite(size)||size<=0||size>2||lon-size < -180||lon+size > 180||lat-size < -90||lat+size > 90){$('landsatStatus').textContent='Coordonnées ou emprise invalides. Renseigne latitude, longitude et demi-largeur sans dépasser les limites géographiques.';return}
+ const latText=$('pilotLat').value.trim(),lonText=$('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),area=Number($('pilotArea').value),cloud=Number($('pilotCloud').value),start=$('pilotStart').value,end=$('pilotEnd').value,limit=Number($('pilotLimit').value);
+ let geometry;try{if(!latText||!lonText)throw new Error('Renseigne le centre X/Y.');geometry=getProspectGeometry(lat,lon,area)}catch(err){$('landsatStatus').textContent=err.message;return}
  if(!start||!end||start>end||!Number.isFinite(cloud)||cloud<0||cloud>100){$('landsatStatus').textContent='Vérifie les dates et le pourcentage de nuages.';return}
- const bbox=[lon-size,lat-size,lon+size,lat+size],payload={collections:['landsat-c2-l2'],bbox,datetime:start+'T00:00:00Z/'+end+'T23:59:59Z',limit,query:{'eo:cloud_cover':{lte:cloud}}};
+ const bbox=geometry.bbox,payload={collections:['landsat-c2-l2'],bbox,datetime:start+'T00:00:00Z/'+end+'T23:59:59Z',limit,query:{'eo:cloud_cover':{lte:cloud}}};
  window.adiLandsatFeatures=[];window.adiSelectedLandsatIndex=null;$('analyzeLandsat').disabled=true;$('rasterSelection').textContent='Aucune scène sélectionnée.';$('rasterStatus').textContent='En attente des résultats de recherche.';$('rasterResults').innerHTML='';$('landsatStatus').textContent='Recherche en cours via Cloudflare Pages vers Microsoft Planetary Computer…';$('landsatResults').textContent='Chargement des scènes…';
  try{
   const resp=await fetch(stacEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/geo+json'},body:JSON.stringify(payload)});
@@ -295,9 +311,9 @@ rasterButton.addEventListener('click',async()=>{
  const required=['red','nir08','swir16','qa_pixel','qa_radsat'];
  const missing=required.filter(k=>!assets[k]?.href||!safeLandsatAssetUrl(assets[k].href));
  if(missing.length){rasterStatus.textContent='Analyse impossible : ressources absentes — '+missing.join(', ')+'.';return}
- const latText=document.getElementById('pilotLat').value.trim(),lonText=document.getElementById('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),size=Number(document.getElementById('pilotSize').value);
- if(!latText||!lonText||!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lon)||lon < -180||lon > 180||!Number.isFinite(size)||size<=0||size>2||lon-size < -180||lon+size > 180||lat-size < -90||lat+size > 90){rasterStatus.textContent='Coordonnées ou emprise invalides. Vérifie latitude, longitude et demi-largeur.';return}
- const bbox=[lon-size,lat-size,lon+size,lat+size];
+ const latText=document.getElementById('pilotLat').value.trim(),lonText=document.getElementById('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),area=Number(document.getElementById('pilotArea').value);
+ let geometry;try{if(!latText||!lonText)throw new Error('Renseigne le centre X/Y.');geometry=getProspectGeometry(lat,lon,area)}catch(err){rasterStatus.textContent=err.message;return}
+ const bbox=geometry.bbox;
  rasterButton.disabled=true;rasterStatus.textContent='Lecture des métadonnées GeoTIFF et téléchargement par plages HTTP Range…';rasterResults.innerHTML='';
  let rasterStage='chargement des bibliothèques GeoTIFF/proj4';
  try{
@@ -350,7 +366,7 @@ rasterButton.addEventListener('click',async()=>{
   rasterResults.innerHTML='<table class="stats"><thead><tr><th>Indicateur raster réel</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th><th>Pixels valides</th></tr></thead><tbody>'+
    '<tr><td>NDVI (B5/B4)</td><td>'+fmt(s1.mean)+'</td><td>'+fmt(s1.min)+'</td><td>'+fmt(s1.max)+'</td><td>'+s1.n+'</td></tr>'+
    '<tr><td>NDMI (B5/B6)</td><td>'+fmt(s2.mean)+'</td><td>'+fmt(s2.min)+'</td><td>'+fmt(s2.max)+'</td><td>'+s2.n+'</td></tr></tbody></table>'+
-   '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Emprise demandée : '+bbox.map(v=>v.toFixed(5)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
+   '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Surface cible : '+geometry.area.toFixed(0)+' m² (carré approx. '+geometry.side.toFixed(1)+' m de côté) · Emprise demandée : '+bbox.map(v=>v.toFixed(6)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
    '<p class="small-note"><strong>Interprétation :</strong> indices de surface uniquement. Ils ne détectent ni ne confirment une canalisation ou une fuite souterraine.</p>';
   rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus après contrôles QA.';
  }catch(err){
