@@ -8,13 +8,16 @@ export async function onRequest({ request }) {
     if(!start||!stop||!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(stop))||Date.parse(stop)<=Date.parse(start)) return Response.json({error:"Dates invalides."},{status:400,headers:cors});
     const endpoint="https://planetarycomputer.microsoft.com/api/stac/v1/search";
     const upstream=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json","accept":"application/geo+json"},body:JSON.stringify({collections:["sentinel-1-rtc"],bbox,datetime:start+"/"+stop,limit,sortby:[{"field":"properties.datetime","direction":"desc"}]})});
-    if(!upstream.ok)return Response.json({error:"Catalogue Sentinel-1 indisponible : HTTP "+upstream.status},{status:502,headers:cors});
-    const data=await upstream.json();
+    if(!upstream.ok){const details=(await upstream.text()).slice(0,900);return Response.json({error:"Catalogue Sentinel-1 indisponible : HTTP "+upstream.status,upstreamStatus:upstream.status,requested:{bbox,start,stop,limit},details},{status:502,headers:cors});}
+    let data;
+    try { data=await upstream.json(); } catch(e) { return Response.json({error:"Réponse JSON STAC illisible.",requested:{bbox,start,stop,limit},details:e.message},{status:502,headers:cors}); }
+    const rawFeatureCount=Array.isArray(data.features)?data.features.length:0;
+    const hasNextPage=Array.isArray(data.links)&&data.links.some(link=>link.rel==="next");
     const tokenResponse=await fetch("https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc");
     const tokenData=tokenResponse.ok?await tokenResponse.json():null;
     const sas=tokenData?.token||"";
     const signHref=href=>{if(!href)return href;const clean=href.split("?")[0];return sas&&clean.includes(".blob.core.windows.net/")?clean+"?"+sas:href;};
     const scenes=(data.features||[]).map(f=>({id:f.id,datetime:f.properties?.datetime||null,platform:f.properties?.platform||f.properties?.constellation||"Sentinel-1",instrument:f.properties?.instruments?.join(", ")||"SAR",orbit:f.properties?.["sat:orbit_state"]||null,polarizations:f.properties?.["sar:polarizations"]||[],geometry:f.geometry,assets:Object.fromEntries(["rendered_preview","thumbnail","vv","vh"].filter(k=>f.assets?.[k]).map(k=>[k,{href:signHref(f.assets[k].href),title:f.assets[k].title||k}]))})); 
-    return Response.json({source:"Microsoft Planetary Computer STAC",collection:"sentinel-1-rtc",bbox,datetime:start+"/"+stop,count:scenes.length,scenes,notice:"Les empreintes et métadonnées radar sont affichées. Les polarisations VV/VH ne sont pas une mesure magnétique et ne prouvent pas la présence de conduites enterrées."},{headers:{...cors,"cache-control":"public, max-age=300"}});
+    return Response.json({source:"Microsoft Planetary Computer STAC",collection:"sentinel-1-rtc",bbox,datetime:start+"/"+stop,requestedLimit:limit,rawFeatureCount,count:scenes.length,hasNextPage,diagnostic:rawFeatureCount===0?"Le catalogue STAC n'a retourné aucune scène pour cette emprise et cette période.": "Le catalogue STAC a retourné des scènes ; les métadonnées correspondantes sont listées.",scenes,notice:"Les empreintes et métadonnées radar sont affichées. Les polarisations VV/VH ne sont pas une mesure magnétique et ne prouvent pas la présence de conduites enterrées."},{headers:{...cors,"cache-control":"public, max-age=300"}});
   } catch(e){return Response.json({error:e.message||"Erreur Sentinel-1."},{status:500,headers:cors});}
 }
