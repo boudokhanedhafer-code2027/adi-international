@@ -29,14 +29,33 @@ export async function onRequest({ request }) {
     const wanted = ["Timestamp", "Latitude", "Longitude", "F", "F_res_Model"];
     const idx = Object.fromEntries(wanted.map((k, i) => [k, i]));
     if (wanted.some(k => !names.includes(k))) return json({ error: "Paramètres requis absents des métadonnées HAPI.", availableParameters: names }, 502);
-    const q = new URLSearchParams({ dataset, parameters: wanted.join(","), start, stop, format: "json" });
-    const upstream = await fetch(base + "/data?" + q.toString(), { headers: { accept: "application/json" } });
+    // CSV est le format obligatoire de HAPI ; JSON est optionnel selon le serveur.
+    const q = new URLSearchParams({ dataset, parameters: wanted.join(","), start, stop, format: "csv" });
+    const upstream = await fetch(base + "/data?" + q.toString(), { headers: { accept: "text/csv, text/plain;q=0.9, application/json;q=0.8" } });
     const raw = await upstream.text();
-    if (!upstream.ok) return json({ error: "Service Swarm /data indisponible.", upstreamStatus: upstream.status, details: raw.slice(0, 900) }, 502);
-    let payload;
-    try { payload = JSON.parse(raw); } catch { return json({ error: "La réponse HAPI /data n'est pas un JSON valide.", details: raw.slice(0, 700) }, 502); }
-    const rows = Array.isArray(payload) ? payload : (Array.isArray(payload.data) ? payload.data : null);
-    if (!rows) return json({ error: "Format HAPI /data inattendu : tableau de mesures absent.", responseKeys: Object.keys(payload || {}), hapiStatus: payload.status || null, details: JSON.stringify(payload).slice(0, 700) }, 502);
+    if (!upstream.ok) return json({ error: "Service Swarm /data indisponible.", upstreamStatus: upstream.status, contentType: upstream.headers.get("content-type"), details: raw.slice(0, 900) }, 502);
+    const parseCsvLine = line => {
+      const out = []; let value = "", quoted = false;
+      for (let i=0; i<line.length; i++) {
+        const ch=line[i];
+        if (ch === '"') { if (quoted && line[i+1] === '"') { value += '"'; i++; } else quoted = !quoted; }
+        else if (ch === "," && !quoted) { out.push(value); value=""; }
+        else value += ch;
+      }
+      out.push(value); return out;
+    };
+    let rows = [];
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const payload = JSON.parse(trimmed);
+        rows = Array.isArray(payload) ? payload : (Array.isArray(payload.data) ? payload.data : []);
+        if (!rows.length && payload.status?.code && payload.status.code !== 1200) return json({ error: "Le serveur HAPI a signalé une erreur.", hapiStatus: payload.status, details: trimmed.slice(0, 700) }, 502);
+      } catch { return json({ error: "Réponse HAPI illisible.", contentType: upstream.headers.get("content-type"), details: trimmed.slice(0, 700) }, 502); }
+    } else {
+      rows = trimmed.split(/\\r?\\n/).filter(line => line.trim() && !line.trimStart().startsWith("#")).map(parseCsvLine);
+    }
+    if (!rows.length) return json({ error: "HAPI n'a retourné aucune ligne de mesure pour cette période.", contentType: upstream.headers.get("content-type"), details: trimmed.slice(0, 500) }, 200);
     const rad = d => d * Math.PI / 180;
     const distance = (la,lo) => { const d1=rad(la-lat),d2=rad(lo-lon),x=Math.sin(d1/2)**2+Math.cos(rad(lat))*Math.cos(rad(la))*Math.sin(d2/2)**2; return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x)); };
     const numberOrNull = v => v === null || v === undefined || v === "" ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
