@@ -27,7 +27,7 @@ export async function onRequest({ request }) {
     if (![100, 250, 500].includes(radius)) return json({ error: "Rayon invalide. Valeurs autorisées : 100, 250 ou 500 km." }, 400);
     const names = info.parameters.map(p => p.name);
     const wanted = ["Timestamp", "Latitude", "Longitude", "F", "F_res_Model"];
-    const idx = Object.fromEntries(wanted.map(k => [k, names.indexOf(k)]));
+    const idx = Object.fromEntries(wanted.map((k, i) => [k, i]));
     if (["Timestamp", "Latitude", "Longitude", "F"].some(k => idx[k] < 0)) return json({ error: "Paramètres requis absents des métadonnées HAPI.", availableParameters: names }, 502);
     const q = new URLSearchParams({ dataset, parameters: wanted.join(","), start, stop, format: "json" });
     const upstream = await fetch(base + "/data?" + q.toString(), { headers: { accept: "application/json" } });
