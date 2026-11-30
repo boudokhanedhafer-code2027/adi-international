@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#082b4c">
-<title>ADI WATER LEAK FINDER — V6.4 LANDSAT · PLANETARY COMPUTER</title>
+<title>ADI WATER LEAK FINDER — V6.5 LANDSAT · PLANETARY COMPUTER</title>
 <style>
 :root{--navy:#082b4c;--blue:#0875df;--cyan:#23b8c7;--gold:#f2c94c;--bg:#f3f7fb;--card:#fff;--text:#14283d;--muted:#64788c;--line:#e1eaf2;--green:#17865b;--red:#b94b4b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif}
@@ -38,7 +38,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.3 LANDSAT</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
+  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.5 LANDSAT</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
 </header>
 <main class="wrap">
   <div class="notice"><strong>Mode démonstration :</strong> les 100 lignes intégrées sont des données d’essai V5.7. Elles ne proviennent pas d’une acquisition satellite vérifiée et ne prouvent pas une fuite. Le module Landsat recherche des scènes et permet d’examiner leurs ressources (bandes, aperçus et métadonnées). La lecture raster expérimentale V6.0 est séparée des 100 lignes de démonstration.</div>
@@ -93,7 +93,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Données analysées <span class="pill" id="rowCount">100 lignes</span></h2>
   <div class="table-wrap"><table class="data"><thead><tr><th>Ligne</th><th>NDVI</th><th>Radar VV</th><th>Radar VH</th><th>Température (°C)</th></tr></thead><tbody id="dataBody"></tbody></table></div>
-  <div class="footer">ADI INTERNATIONAL · WATER LEAK FINDER V6.3 LANDSAT · Indices calculés sur un échantillon raster réel lorsque la lecture aboutit. Les données V5.7 restent une démonstration.</div>
+  <div class="footer">ADI INTERNATIONAL · WATER LEAK FINDER V6.5 LANDSAT · Indices calculés sur un échantillon raster réel lorsque la lecture aboutit. Les données V5.7 restent une démonstration.</div>
 </main>
 <script>
 const demo=[];
@@ -158,7 +158,7 @@ $('fileInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{con
  }catch(err){$('status').textContent='Import impossible : '+err.message}e.target.value=''};
 window.addEventListener('resize',()=>render());render();
 
-/* V6.3 : recherche Planetary Computer, signature temporaire et échantillonnage raster réel séparé de la démonstration. */
+/* V6.5 : recherche Planetary Computer, signature temporaire et échantillonnage raster réel séparé de la démonstration. */
 const stacEndpoint='/api/landsat-search'; // Relais Cloudflare Pages Function.
 function getProspectGeometry(lat,lon,area){
  if(!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||!Number.isFinite(area)||area<100||area>100000000)throw new Error('Coordonnées ou surface invalides. Surface autorisée : 100 à 100 000 000 m².');
@@ -188,13 +188,13 @@ function safeLandsatAssetUrl(value){
 }
 async function inspectLandsatScene(index){
  const f=(window.adiLandsatFeatures||[])[index];if(!f)return;
- const target=$('sceneAssets'+index),assets=f.assets||{},required=['red','nir08','swir16','qa_pixel','qa_radsat'];
+ const target=$('sceneAssets'+index),assets=f.assets||{},required=['red','nir08','swir16','qa_pixel','qa_radsat','lwir11'];
  if(f._signing)return;
  f._unsignedAssets=f._unsignedAssets||Object.fromEntries(required.map(k=>[k,assets[k]?.href||'']));
  const invalid=required.filter(k=>!f._unsignedAssets[k]||!String(f._unsignedAssets[k]).startsWith('https://landsateuwest.blob.core.windows.net/'));
  if(invalid.length){target.textContent='Ressources requises absentes : '+invalid.join(', ');return}
  const pending=required.filter(k=>!safeLandsatAssetUrl(assets[k]?.href));
- if(!pending.length){window.adiSelectedLandsatIndex=index;$('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — cinq ressources signées et prêtes';$('analyzeLandsat').disabled=false;target.innerHTML='<strong>Les cinq ressources sont déjà signées et prêtes.</strong>';return}
+ if(!pending.length){window.adiSelectedLandsatIndex=index;$('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — six ressources signées et prêtes';$('analyzeLandsat').disabled=false;target.innerHTML='<strong>Les six ressources sont déjà signées et prêtes.</strong>';return}
  f._signing=true;target.textContent='Signature ou nouvelle tentative des ressources : '+pending.join(', ')+'…';$('analyzeLandsat').disabled=true;
  try{
   const payload=Object.fromEntries(pending.map(k=>[k,f._unsignedAssets[k]]));
@@ -202,8 +202,8 @@ async function inspectLandsatScene(index){
   const data=await response.json();if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
   for(const key of pending)if(data.assets?.[key]?.href)f.assets[key].href=data.assets[key].href;
   const failed=required.filter(k=>!safeLandsatAssetUrl(f.assets[k]?.href)),signed=required.filter(k=>safeLandsatAssetUrl(f.assets[k]?.href));
-  if(!failed.length){window.adiSelectedLandsatIndex=index;$('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — cinq ressources signées et prêtes';$('analyzeLandsat').disabled=false}
-  else{$('rasterSelection').textContent=signed.length+'/5 ressources signées — analyse en attente';$('analyzeLandsat').disabled=true}
+  if(!failed.length){window.adiSelectedLandsatIndex=index;$('rasterSelection').textContent=(f.id||'Scène sélectionnée')+' — six ressources signées et prêtes';$('analyzeLandsat').disabled=false}
+  else{$('rasterSelection').textContent=signed.length+'/6 ressources signées — analyse en attente';$('analyzeLandsat').disabled=true}
   const lines=required.map(k=>'<li><strong>'+safeText(k)+'</strong> — '+(safeLandsatAssetUrl(f.assets[k]?.href)?'<span class="pill">Signée</span>':'<span style="color:#a33">Échec : '+safeText(data.errors?.[k]||'signature non obtenue')+'</span>')+'</li>').join('');
   target.innerHTML='<strong>État des ressources ('+signed.length+'/5 signées) :</strong><ul>'+lines+'</ul>'+(failed.length?'<p class="small-note">Les signatures réussies sont conservées. Le prochain clic ne renverra que les ressources échouées.</p><button type="button" class="secondary" onclick="inspectLandsatScene('+index+')">Réessayer uniquement les ressources échouées ('+failed.length+')</button>':'<p class="small-note">Toutes les ressources sont signées temporairement. Tu peux lancer la lecture raster.</p>');
  }catch(error){
@@ -307,7 +307,7 @@ rasterButton.addEventListener('click',async()=>{
  const feature=(window.adiLandsatFeatures||[])[index];
  if(!feature){rasterStatus.textContent='Sélectionne d’abord une scène Landsat.';return}
  const assets=feature.assets||{};
- const required=['red','nir08','swir16','qa_pixel','qa_radsat'];
+ const required=['red','nir08','swir16','qa_pixel','qa_radsat','lwir11'];
  const missing=required.filter(k=>!assets[k]?.href||!safeLandsatAssetUrl(assets[k].href));
  if(missing.length){rasterStatus.textContent='Analyse impossible : ressources absentes — '+missing.join(', ')+'.';return}
  const latText=document.getElementById('pilotLat').value.trim(),lonText=document.getElementById('pilotLon').value.trim(),lat=Number(latText),lon=Number(lonText),area=Number(document.getElementById('pilotArea').value);
@@ -327,31 +327,44 @@ rasterButton.addEventListener('click',async()=>{
   rasterStage='test HEAD/Range du relais Cloudflare Pages sur la bande B4';
   rasterStatus.textContent='Test du relais Cloudflare Pages HTTP sur la bande B4…';
   const probe=await probeAsset(assets.red.href);
-  rasterStage='lecture native des cinq bandes GeoTIFF';
-  rasterStatus.textContent='Relais accessible (taille '+probe.total+' octets ; '+probe.contentRange+'). Lecture native de B4, B5, B6, QA_PIXEL et QA_RADSAT…';
-  const [red,nir,swir,qa,qaRadsat]=await Promise.all([
+  rasterStage='lecture native des six bandes GeoTIFF';
+  rasterStatus.textContent='Relais accessible (taille '+probe.total+' octets ; '+probe.contentRange+'). Lecture native de B4, B5, B6, ST_B10, QA_PIXEL et QA_RADSAT…';
+  const [red,nir,swir,temperatureBand,qa,qaRadsat]=await Promise.all([
    readBand(GeoTIFF,assets.red.href,bbox,proj4),
    readBand(GeoTIFF,assets.nir08.href,bbox,proj4),
    readBand(GeoTIFF,assets.swir16.href,bbox,proj4),
+   readBand(GeoTIFF,assets.lwir11.href,bbox,proj4),
    readBand(GeoTIFF,assets.qa_pixel.href,bbox,proj4),
    readBand(GeoTIFF,assets.qa_radsat.href,bbox,proj4)
   ]);
   rasterStage='calcul des indices NDVI/NDMI et contrôle qualité';
-  const bands=[red,nir,swir,qa,qaRadsat],reference=red;
+  const bands=[red,nir,swir,temperatureBand,qa,qaRadsat],reference=red;
   const sameArray=(a,b,tolerance=0)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>Number.isFinite(v)&&Number.isFinite(b[i])&&Math.abs(v-b[i])<=tolerance);
   if(bands.some(b=>b.crs!==reference.crs||b.values.length!==reference.values.length||b.imageWidth!==reference.imageWidth||b.imageHeight!==reference.imageHeight||!sameArray(b.bbox,reference.bbox,0.000001)||!sameArray(b.window,reference.window)||!sameArray(b.origin,reference.origin,0.000001)||!sameArray(b.resolution,reference.resolution,0.000000001))){
    throw new Error('Les GeoTIFF des bandes ne partagent pas exactement le même CRS, la même emprise, la même fenêtre de pixels et la même résolution. Calcul pixel à pixel annulé.');
   }
   const n=reference.values.length;
   const ndvi=[],ndmi=[],mapValues=new Array(red.values.length).fill(null);
-  const qaCounts={qaPixelRejected:0,qaRadsatRejected:0,invalidReflectance:0,valid:0};
+  const temperatureValues=[],temperatureMapValues=new Array(red.values.length).fill(null);
+  const qaCounts={qaPixelRejected:0,qaRadsatRejected:0,temperatureRadsatRejected:0,temperatureMissing:0,invalidReflectance:0,valid:0};
   // QA_PIXEL : bits 0–5 et confiances >= moyen (nuage, ombre, neige, cirrus).
   // QA_RADSAT : saturation B4/B5/B6 (bits 3/4/5) et occlusion terrain (bit 11).
   const radsatMask=(1<<3)|(1<<4)|(1<<5)|(1<<11);
   for(let i=0;i<n;i++){
    const q=Number(qa.values[i]),qr=Number(qaRadsat.values[i]);
    if(!Number.isInteger(q)||q<0||q>65535||(q&63)!==0||((q>>>8)&3)>=2||((q>>>10)&3)>=2||((q>>>12)&3)>=2||((q>>>14)&3)>=2){qaCounts.qaPixelRejected++;continue}
-   if(!Number.isInteger(qr)||qr<0||qr>65535||(qr&radsatMask)!==0){qaCounts.qaRadsatRejected++;continue}
+   if(!Number.isInteger(qr)||qr<0||qr>65535){qaCounts.qaRadsatRejected++;qaCounts.temperatureMissing++;continue}
+   // QA_RADSAT bit 8 = saturation thermique B10 ; bit 11 = occlusion terrain.
+   if((qr&((1<<8)|(1<<11)))!==0)qaCounts.temperatureRadsatRejected++;
+   else{
+    const thermalDn=Number(temperatureBand.values[i]);
+    if(Number.isFinite(thermalDn)&&thermalDn>0){
+     const temperatureC=thermalDn*0.00341802+149.0-273.15;
+     if(Number.isFinite(temperatureC)){temperatureValues.push(temperatureC);temperatureMapValues[i]=temperatureC}
+     else qaCounts.temperatureMissing++;
+    }else qaCounts.temperatureMissing++;
+   }
+   if((qr&radsatMask)!==0){qaCounts.qaRadsatRejected++;continue}
    const rv=Number(red.values[i])*0.0000275-0.2;
    const nv=Number(nir.values[i])*0.0000275-0.2;
    const sv=Number(swir.values[i])*0.0000275-0.2;
@@ -381,15 +394,40 @@ rasterButton.addEventListener('click',async()=>{
  const counts=document.getElementById('terrainSignalCounts');
  if(counts)counts.textContent='Signaux relatifs NDMI — positifs : '+positive+' pixels (quartile supérieur) · négatifs : '+negative+' pixels (quartile inférieur) · intermédiaires : '+neutral+' · sans donnée : '+missing+'. Seuils calculés sur cette emprise, pas des seuils universels.';
 }
-  const s1=stats(ndvi),s2=stats(ndmi);
+  function drawTemperatureSignalMap(values,width,height){
+   const canvas=document.getElementById('temperatureSignalCanvas');if(!canvas)return;
+   const valid=values.filter(Number.isFinite),ctx=canvas.getContext('2d');
+   if(!valid.length){document.getElementById('temperatureSignalCounts').textContent='Aucune température ST_B10 valide pour cette scène.';return}
+   const min=Math.min(...valid),max=Math.max(...valid),span=max-min||1;
+   canvas.width=width;canvas.height=height;
+   const image=ctx.createImageData(width,height);let missing=0;
+   for(let i=0;i<values.length;i++){
+    const p=i*4,v=values[i];
+    if(!Number.isFinite(v)){image.data[p+3]=0;missing++;continue}
+    const t=Math.max(0,Math.min(1,(v-min)/span));
+    image.data[p]=Math.round(35+220*t);
+    image.data[p+1]=Math.round(95+95*(1-Math.abs(t-.5)*2));
+    image.data[p+2]=Math.round(235-205*t);
+    image.data[p+3]=255;
+   }
+   ctx.putImageData(image,0,0);
+   document.getElementById('temperatureSignalCounts').textContent='Minimum : '+min.toFixed(2)+' °C · Maximum : '+max.toFixed(2)+' °C · Pixels thermiques valides : '+valid.length+' · sans mesure : '+missing+'. Palette relative à cette scène.';
+  }
+  const s1=stats(ndvi),s2=stats(ndmi),sTemp=stats(temperatureValues);
+  const thermalWidth=red.window[2]-red.window[0];
+  const temperatureRows=temperatureMapValues.map((v,i)=>Number.isFinite(v)?'<tr><td>'+(i+1)+'</td><td>'+Math.floor(i/thermalWidth+1)+'</td><td>'+(i%thermalWidth+1)+'</td><td>'+v.toFixed(2)+'</td></tr>':'').join('');
   rasterResults.innerHTML='<table class="stats"><thead><tr><th>Indicateur raster réel</th><th>Moyenne</th><th>Minimum</th><th>Maximum</th><th>Pixels valides</th></tr></thead><tbody>'+
    '<tr><td>NDVI (B5/B4)</td><td>'+fmt(s1.mean)+'</td><td>'+fmt(s1.min)+'</td><td>'+fmt(s1.max)+'</td><td>'+s1.n+'</td></tr>'+
-   '<tr><td>NDMI (B5/B6)</td><td>'+fmt(s2.mean)+'</td><td>'+fmt(s2.min)+'</td><td>'+fmt(s2.max)+'</td><td>'+s2.n+'</td></tr></tbody></table>'+
+   '<tr><td>NDMI (B5/B6)</td><td>'+fmt(s2.mean)+'</td><td>'+fmt(s2.min)+'</td><td>'+fmt(s2.max)+'</td><td>'+s2.n+'</td></tr>'+
+   '<tr><td>Température de surface ST_B10 (°C)</td><td>'+fmt(sTemp?.mean)+'</td><td>'+fmt(sTemp?.min)+'</td><td>'+fmt(sTemp?.max)+'</td><td>'+(sTemp?.n||0)+'</td></tr></tbody></table>'+
+   '<div class="card" style="margin-top:14px"><strong>Carte thermique — température de surface</strong><p class="small-note">Bande Landsat ST_B10 convertie en °C pour chaque pixel thermique valide. La palette montre les températures relatives à la scène. Les cellules sans mesure sont transparentes.</p><canvas id="temperatureSignalCanvas" style="display:block;width:100%;max-height:420px;object-fit:contain;image-rendering:pixelated;background:#edf2f6;border:1px solid #d6e1ea;border-radius:8px"></canvas><p id="temperatureSignalCounts" class="small-note"></p><p class="small-note"><strong>Résolution :</strong> le produit ST est livré sur une grille de 30 m, mais la résolution native du capteur thermique TIRS est d’environ 100 m. Les cellules voisines ne sont donc pas des mesures thermiques indépendantes à 30 m.</p></div>'+
+   '<div class="card" style="margin-top:14px"><strong>Température de chaque pixel thermique valide</strong><div class="table-wrap" style="max-height:300px"><table class="data"><thead><tr><th>Pixel</th><th>Ligne</th><th>Colonne</th><th>Température °C</th></tr></thead><tbody>'+temperatureRows+'</tbody></table></div><p class="small-note">Températures valides : '+(sTemp?.n||0)+' · sans mesure : '+qaCounts.temperatureMissing+' · pixels masqués par saturation thermique/occlusion : '+qaCounts.temperatureRadsatRejected+'.</p></div>'+
    '<div class="card" style="margin-top:14px"><strong>Carte image des signaux de surface</strong><p class="small-note">Chaque cellule représente un pixel Landsat natif de la zone analysée. Bleu : NDMI relativement élevé ; orange : NDMI relativement faible ; gris : valeurs intermédiaires. Les couleurs comparent les pixels de cette scène entre eux.</p><canvas id="terrainSignalCanvas" style="display:block;width:100%;max-height:420px;object-fit:contain;image-rendering:pixelated;background:#edf2f6;border:1px solid #d6e1ea;border-radius:8px"></canvas><p id="terrainSignalCounts" class="small-note">Calcul des signaux…</p><p class="small-note"><strong>Attention :</strong> « positif » et « négatif » décrivent uniquement des valeurs NDMI relatives. Ce ne sont pas des points de fuite confirmés, ni des mesures directes d’eau souterraine.</p></div>'+
    '<p class="small-note">Scène : '+esc(feature.id)+' · Date : '+esc(feature.properties?.datetime||'non précisée')+' · Surface cible : '+geometry.area.toFixed(0)+' m² (carré approx. '+geometry.side.toFixed(1)+' m de côté) · Emprise demandée : '+bbox.map(v=>v.toFixed(6)).join(', ')+' · Pixels natifs lus : '+n+' · Rejetés QA_PIXEL : '+qaCounts.qaPixelRejected+' · Rejetés QA_RADSAT : '+qaCounts.qaRadsatRejected+' · Réflectance invalide : '+qaCounts.invalidReflectance+' · Valides : '+qaCounts.valid+'. Aucun rééchantillonnage. QA_PIXEL masque les indicateurs et confiances moyens/élevés ; QA_RADSAT masque saturation B4/B5/B6 et occlusion terrain. Facteurs Landsat Collection 2 Level-2 SR : 0,0000275 et −0,2.</p>'+
    '<p class="small-note"><strong>Interprétation :</strong> indices de surface uniquement. Ils ne détectent ni ne confirment une canalisation ou une fuite souterraine.</p>';
   drawTerrainSignalMap(mapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
-  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus après contrôles QA.';
+  drawTemperatureSignalMap(temperatureMapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
+  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus après contrôles QA ; '+(sTemp?.n||0)+' températures de surface valides.';
  }catch(err){
   rasterStatus.textContent='Échec à l’étape « '+rasterStage+' » — '+(err?.name||'Erreur')+' : '+(err?.message||String(err))+'. Aucun résultat raster validé.';
  }finally{rasterButton.disabled=false}
