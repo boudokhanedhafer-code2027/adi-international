@@ -21,7 +21,7 @@ export async function onRequest({ request }) {
     const start = u.searchParams.get("start"), stop = u.searchParams.get("stop");
     if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return json({ error: "Coordonnées invalides." }, 400);
     const a = Date.parse(start), b = Date.parse(stop), availableStart = Date.parse(info.startDate), availableStop = Date.parse(info.stopDate);
-    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a || b-a > 48*3600*1000) return json({ error: "Période invalide : maximum 48 heures." }, 400);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a || b-a > 30*60*1000) return json({ error: "Période invalide : maximum 30 minutes pour protéger le service." }, 400);
     if (a < availableStart || b > availableStop) return json({ error: "Période hors disponibilité des données Swarm.", availableStart: info.startDate, availableStop: info.stopDate, requestedStart: start, requestedStop: stop }, 400);
     const radius = Number(u.searchParams.get("radius") || 250);
     if (![100, 250, 500].includes(radius)) return json({ error: "Rayon invalide. Valeurs autorisées : 100, 250 ou 500 km." }, 400);
