@@ -1,7 +1,7 @@
 // Cloudflare Pages Function — signature temporaire en lecture seule des assets Landsat Planetary Computer.
 const ACCOUNT = "landsateuwest.blob.core.windows.net";
 const PREFIX = "/landsat-c2/level-2/standard/oli-tirs/";
-const REQUIRED = ["red","nir08","swir16","qa_pixel","qa_radsat"];
+const REQUIRED = ["red","nir08","swir16","qa_pixel","qa_radsat","lwir11"];
 const json = (body,status=200) => new Response(JSON.stringify(body),{
   status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"}
 });
