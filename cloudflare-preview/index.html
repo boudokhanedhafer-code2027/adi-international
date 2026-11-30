@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#082b4c">
-<title>ADI WATER LEAK FINDER — V6.7 DIAGNOSTIC QA</title>
+<title>ADI WATER LEAK FINDER — V6.8 DIAGNOSTIC QA</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 :root{--navy:#082b4c;--blue:#0875df;--cyan:#23b8c7;--gold:#f2c94c;--bg:#f3f7fb;--card:#fff;--text:#14283d;--muted:#64788c;--line:#e1eaf2;--green:#17865b;--red:#b94b4b}
@@ -39,7 +39,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
 </head>
 <body>
 <header>
-  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.7 DIAGNOSTIC QA</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
+  <div class="brand"><div class="logo">ADI</div><div><h1>WATER LEAK FINDER <span style="color:#f2c94c">V6.8 DIAGNOSTIC QA</span></h1><p class="subtitle">Tableau de bord d’analyse multispectrale — prototype avec catalogue public et lecture raster Landsat</p></div></div>
 </header>
 <main class="wrap">
   <div class="notice"><strong>Mode démonstration :</strong> les 100 lignes intégrées sont des données d’essai V5.7. Elles ne proviennent pas d’une acquisition satellite vérifiée et ne prouvent pas une fuite. Le module Landsat recherche des scènes et permet d’examiner leurs ressources (bandes, aperçus et métadonnées). La lecture raster expérimentale V6.0 est séparée des 100 lignes de démonstration.</div>
@@ -78,7 +78,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
     <div id="landsatResults" class="small-note">Les scènes trouvées apparaîtront ici.</div>
   </section>
 
-  <h2 class="section-title">Analyse raster, diagnostic QA et carte satellite — V6.7</h2>
+  <h2 class="section-title">Analyse raster, diagnostic QA et carte satellite — V6.8</h2>
   <section class="card">
     <p class="small-note"><strong>Analyse distincte des données de démonstration.</strong> Sélectionne une scène Landsat, puis lance une lecture par plages HTTP du GeoTIFF pour B4, B5, B6, ST_B10, QA_PIXEL et QA_RADSAT. Lecture aux pixels natifs ; les emprises de plus de 4 096 pixels sont refusées, sans rééchantillonnage. Les indices décrivent la surface et ne prouvent pas une fuite souterraine.</p>
     <div class="toolbar"><button id="analyzeLandsat" type="button" disabled>Analyser les pixels de la scène sélectionnée</button><span id="rasterSelection" class="status">Aucune scène sélectionnée.</span></div>
@@ -94,7 +94,7 @@ input[type=text],input[type=number],input[type=date]{padding:10px;border:1px sol
   </section>
   <h2 class="section-title">Données analysées <span class="pill" id="rowCount">100 lignes</span></h2>
   <div class="table-wrap"><table class="data"><thead><tr><th>Ligne</th><th>NDVI</th><th>Radar VV</th><th>Radar VH</th><th>Température (°C)</th></tr></thead><tbody id="dataBody"></tbody></table></div>
-  <div class="footer">ADI WATER LEAK FINDER V6.7 · Diagnostic QA détaillé et carte satellite géoréférencée avec pixels Landsat natifs lorsque la lecture raster aboutit. Les données V5.7 restent une démonstration.</div>
+  <div class="footer">ADI WATER LEAK FINDER V6.8 · Diagnostic QA détaillé et carte satellite géoréférencée avec pixels Landsat natifs lorsque la lecture raster aboutit. Les données V5.7 restent une démonstration.</div>
 </main>
 <script>
 const demo=[];
@@ -374,7 +374,7 @@ rasterButton.addEventListener('click',async()=>{
   const n=reference.values.length;
   const ndvi=[],ndmi=[],mapValues=new Array(red.values.length).fill(null);
   const temperatureValues=[],temperatureMapValues=new Array(red.values.length).fill(null);
-  const qaCounts={qaPixelRejected:0,qaPixelFill:0,qaPixelCloudOrShadow:0,qaPixelConfidence:0,qaRadsatRejected:0,temperatureRadsatRejected:0,temperatureMissing:0,invalidReflectance:0,valid:0,qaPixelSamples:[],qaRadsatSamples:[]};
+  const qaCounts={qaPixelRejected:0,qaPixelFill:0,qaPixelCloudOrShadow:0,qaPixelConfidence:0,qaDilatedCloud:0,qaCirrus:0,qaCloud:0,qaCloudShadow:0,qaSnow:0,qaRadsatRejected:0,temperatureRadsatRejected:0,temperatureMissing:0,invalidReflectance:0,valid:0,qaPixelSamples:[],qaRadsatSamples:[]};
   // QA_PIXEL : bits 0–5 et confiances >= moyen (nuage, ombre, neige, cirrus).
   // QA_RADSAT : saturation B4/B5/B6 (bits 3/4/5) et occlusion terrain (bit 11).
   const radsatMask=(1<<3)|(1<<4)|(1<<5)|(1<<11);
@@ -386,6 +386,11 @@ rasterButton.addEventListener('click',async()=>{
    if(qaCounts.qaPixelSamples.length<12)qaCounts.qaPixelSamples.push(Number.isFinite(q)?q:String(rawQ));
    if(!Number.isInteger(q)){qaCounts.qaPixelRejected++;qaCounts.qaPixelFill++;continue}
    if((q&1)!==0){qaCounts.qaPixelRejected++;qaCounts.qaPixelFill++;continue}
+   if(q&(1<<1))qaCounts.qaDilatedCloud++;
+   if(q&(1<<2))qaCounts.qaCirrus++;
+   if(q&(1<<3))qaCounts.qaCloud++;
+   if(q&(1<<4))qaCounts.qaCloudShadow++;
+   if(q&(1<<5))qaCounts.qaSnow++;
    const qaFlags=q&0x003e;
    const confidenceRejected=((q>>>8)&3)>=2||((q>>>10)&3)>=2||((q>>>12)&3)>=2||((q>>>14)&3)>=2;
    if(qaFlags!==0){qaCounts.qaPixelRejected++;qaCounts.qaPixelCloudOrShadow++;continue}
@@ -411,7 +416,12 @@ rasterButton.addEventListener('click',async()=>{
    if(!Number.isFinite(vi)||vi < -1||vi > 1||!Number.isFinite(mi)||mi < -1||mi > 1){qaCounts.invalidReflectance++;continue}
    ndvi.push(vi);ndmi.push(mi);mapValues[i]=mi;qaCounts.valid++;
   }
-  if(!ndvi.length||!ndmi.length) throw new Error('Aucun pixel valide. Diagnostic sur '+n+' pixels : QA_PIXEL remplissage='+qaCounts.qaPixelFill+' ; nuage/ombre/neige/cirrus='+qaCounts.qaPixelCloudOrShadow+' ; confiance moyenne/élevée='+qaCounts.qaPixelConfidence+' ; QA_RADSAT='+qaCounts.qaRadsatRejected+' ; réflectance invalide='+qaCounts.invalidReflectance+' ; échantillons QA_PIXEL=['+qaCounts.qaPixelSamples.join(', ')+'] ; échantillons QA_RADSAT=['+qaCounts.qaRadsatSamples.join(', ')+']. Les contrôles sont conservés ; aucun pixel n’a été forcé comme valide.');
+  if(!ndvi.length||!ndmi.length){
+   const sceneCloud=feature.properties?.['eo:cloud_cover'];
+   const sceneDate=String(feature.properties?.datetime||'').slice(0,10)||'date inconnue';
+   const guidance=n<=4?'Échantillon très petit ('+n+' pixels seulement) : augmente la surface de prospection, par exemple à 10 000 m² ou davantage, puis relance.':'Essaie une autre scène de date différente avec une couverture nuageuse globale plus faible, puis vérifie à nouveau les pixels de la zone.';
+   throw new Error('Aucun pixel valide. '+guidance+' Scène '+sceneDate+' ; couverture nuageuse globale : '+(Number.isFinite(Number(sceneCloud))?Number(sceneCloud).toFixed(2)+' %':'non renseignée')+'. Diagnostic sur '+n+' pixels : QA_PIXEL remplissage='+qaCounts.qaPixelFill+' ; drapeau nuage dilaté='+qaCounts.qaDilatedCloud+' ; cirrus='+qaCounts.qaCirrus+' ; nuage='+qaCounts.qaCloud+' ; ombre='+qaCounts.qaCloudShadow+' ; neige='+qaCounts.qaSnow+' ; total drapeaux atmosphériques='+qaCounts.qaPixelCloudOrShadow+' ; confiance moyenne/élevée='+qaCounts.qaPixelConfidence+' ; QA_RADSAT='+qaCounts.qaRadsatRejected+' ; réflectance invalide='+qaCounts.invalidReflectance+' ; échantillons QA_PIXEL=['+qaCounts.qaPixelSamples.join(', ')+'] ; échantillons QA_RADSAT=['+qaCounts.qaRadsatSamples.join(', ')+']. La couverture nuageuse affichée concerne toute la scène, pas uniquement la zone ciblée. Les contrôles QA sont conservés ; aucun pixel n’a été forcé comme valide.');
+  }
   function drawTerrainSignalMap(values,width,height){
  const canvas=document.getElementById('terrainSignalCanvas');if(!canvas)return;
  const valid=values.filter(Number.isFinite).sort((a,b)=>a-b);
@@ -467,7 +477,7 @@ rasterButton.addEventListener('click',async()=>{
   drawTerrainSignalMap(mapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
   drawTemperatureSignalMap(temperatureMapValues,red.window[2]-red.window[0],red.window[3]-red.window[1]);
   await renderGeoreferencedSatelliteMap({reference:red,proj4,geometry,ndmiCanvas:document.getElementById("terrainSignalCanvas"),thermalCanvas:document.getElementById("temperatureSignalCanvas")});
-  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus ; remplissage QA_PIXEL : '+qaCounts.qaPixelFill+' ; nuages/ombres/neige/cirrus : '+qaCounts.qaPixelCloudOrShadow+' ; confiance QA_PIXEL : '+qaCounts.qaPixelConfidence+' ; QA_RADSAT : '+qaCounts.qaRadsatRejected+' ; réflectance invalide : '+qaCounts.invalidReflectance+' ; températures valides : '+(sTemp?.n||0)+'.';
+  rasterStatus.textContent='Lecture raster native terminée : '+n+' pixels lus ; '+qaCounts.valid+' pixels retenus ; remplissage QA_PIXEL : '+qaCounts.qaPixelFill+' ; nuages/ombres/neige/cirrus : '+qaCounts.qaPixelCloudOrShadow+' ; confiance QA_PIXEL : '+qaCounts.qaPixelConfidence+' ; QA_RADSAT : '+qaCounts.qaRadsatRejected+' ; réflectance invalide : '+qaCounts.invalidReflectance+' ; températures valides : '+(sTemp?.n||0)+'.'+(n<16?' ATTENTION : échantillon très limité ; interprétation non représentative à cette échelle.':'')
  }catch(err){
   rasterStatus.textContent='Échec à l’étape « '+rasterStage+' » — '+(err?.name||'Erreur')+' : '+(err?.message||String(err))+'. Aucun résultat raster validé.';
  }finally{rasterButton.disabled=false}
