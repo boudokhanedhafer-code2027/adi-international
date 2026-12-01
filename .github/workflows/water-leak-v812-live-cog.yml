@@ -105,3 +105,91 @@ jobs:
           console.log("RESULT: live signed VV and VH raster range checks passed.");
           console.log("LIMIT: this checks raster access and TIFF headers only; it does not decode pixels, validate full affine/CRS/NoData, render the map, or establish underground leakage.");
           NODE
+      - name: Decode real raster pixels and inspect georeferencing
+        env:
+          GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+          GDAL_HTTP_MAX_RETRY: "2"
+          GDAL_HTTP_RETRY_DELAY: "1"
+          CPL_VSIL_CURL_ALLOWED_EXTENSIONS: .tif,.tiff
+        run: |
+          python -m pip install --quiet rasterio
+          python <<'PY'
+          import json, math, os
+          import requests
+          import rasterio
+          from rasterio.windows import Window
+
+          bbox = [-4.10, 5.37, -3.95, 5.50]
+          start = "2026-11-01T00:00:00Z"
+          end = "2026-12-01T23:59:59Z"
+          query = {
+              "collections": ["sentinel-1-rtc"],
+              "bbox": bbox,
+              "datetime": start + "/" + end,
+              "limit": 10,
+              "sortby": [{"field": "properties.datetime", "direction": "desc"}],
+          }
+          response = requests.post(
+              "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+              json=query, timeout=45
+          )
+          print("Raster metadata STAC HTTP:", response.status_code)
+          response.raise_for_status()
+          features = response.json().get("features", [])
+          scene = next((f for f in features if f.get("assets", {}).get("vv", {}).get("href")
+                        and f.get("assets", {}).get("vh", {}).get("href")), None)
+          if not scene:
+              raise RuntimeError("No scene with both VV and VH assets.")
+          token_response = requests.get(
+              "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
+              timeout=30
+          )
+          print("Raster metadata SAS HTTP:", token_response.status_code)
+          token_response.raise_for_status()
+          sas = token_response.json().get("token")
+          if not sas:
+              raise RuntimeError("SAS token unavailable.")
+
+          print("Raster scene:", scene["id"])
+          for key in ("vv", "vh"):
+              raw_href = scene["assets"][key]["href"]
+              clean_href = raw_href.split("?", 1)[0]
+              href = clean_href + "?" + sas if ".blob.core.windows.net/" in clean_href else raw_href
+              with rasterio.Env(
+                  GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                  GDAL_HTTP_MAX_RETRY="2",
+                  CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff",
+              ):
+                  with rasterio.open(href) as ds:
+                      transform = ds.transform
+                      values = [transform.a, transform.b, transform.c, transform.d, transform.e, transform.f]
+                      if not ds.crs:
+                          raise RuntimeError(key.upper() + ": CRS missing.")
+                      if not all(math.isfinite(v) for v in values):
+                          raise RuntimeError(key.upper() + ": affine transform contains non-finite values.")
+                      if ds.width < 1 or ds.height < 1 or ds.count < 1:
+                          raise RuntimeError(key.upper() + ": invalid raster dimensions/band count.")
+                      win = Window(0, 0, min(32, ds.width), min(32, ds.height))
+                      arr = ds.read(1, window=win, masked=True)
+                      valid = arr.compressed()
+                      if valid.size == 0:
+                          raise RuntimeError(key.upper() + ": sample window contains no valid pixels.")
+                      if not all(math.isfinite(float(v)) for v in valid[:min(100, valid.size)]):
+                          raise RuntimeError(key.upper() + ": non-finite sample values.")
+                      print(key.upper() + " metadata:", json.dumps({
+                          "width": ds.width,
+                          "height": ds.height,
+                          "bands": ds.count,
+                          "dtype": ds.dtypes[0],
+                          "crs": str(ds.crs),
+                          "transform": values,
+                          "nodata": ds.nodata,
+                          "sample_window": [int(win.width), int(win.height)],
+                          "valid_sample_pixels": int(valid.size),
+                          "sample_min": float(valid.min()),
+                          "sample_max": float(valid.max()),
+                      }))
+                      print(key.upper() + " RESULT: raster opened and pixel window decoded.")
+          print("RESULT: VV/VH raster decoding and basic georeferencing checks passed.")
+          print("LIMIT: one small sample window only; this is not a complete spatial quality audit or leak detection.")
+          PY
