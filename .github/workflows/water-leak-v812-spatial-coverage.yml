@@ -30,9 +30,9 @@ jobs:
           import numpy as np
           import requests
           import rasterio
-          from rasterio.features import geometry_mask
+          from rasterio.features import geometry_mask, geometry_window
           from rasterio.warp import transform_geom, transform
-          from rasterio.windows import geometry_window, transform as window_transform
+          from rasterio.windows import transform as window_transform
           from rasterio.errors import WindowError
 
           BBOX = [-4.10, 5.37, -3.95, 5.50]
