@@ -112,7 +112,7 @@ jobs:
             assert.ok(raster.validPreviewPixels>0,'Aucun pixel valide affichable dans le navigateur.');
             assert.ok(raster.layerBounds,'Emprise Leaflet invalide.');
             const rendered=await page.evaluate(()=>({
-              map:!!document.querySelector('#map .leaflet-container'),
+              map:!!document.querySelector('#map.leaflet-container, #map .leaflet-container'),
               tiles:document.querySelectorAll('#map .leaflet-tile').length,
               previewCanvas:!!document.querySelector('#real-raster-preview'),
               mapSize:document.getElementById('map').getBoundingClientRect().toJSON()
