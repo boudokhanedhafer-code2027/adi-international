@@ -101,8 +101,26 @@ def main():
             continue
         reports[pol] = {"A": open_asset(a[pol], token), "B": open_asset(b[pol], token)}
         ma, mb = reports[pol]["A"], reports[pol]["B"]
-        exact = all(ma[k] == mb[k] for k in ("crs", "width", "height", "transform", "resolution"))
-        print(pol.upper(), "GRID_IDENTICAL:", exact)
+        ta, tb = ma["transform"], mb["transform"]
+        same_lattice = ma["crs"] == mb["crs"] and all(abs(ta[i]-tb[i]) < 1e-9 for i in (0,1,3,4))
+        col_shift = (tb[2]-ta[2])/ta[0] if same_lattice and ta[0] else float("nan")
+        row_shift = (tb[5]-ta[5])/ta[4] if same_lattice and ta[4] else float("nan")
+        integer_shift = same_lattice and abs(col_shift-round(col_shift)) < 1e-8 and abs(row_shift-round(row_shift)) < 1e-8
+        if integer_shift:
+            cs, rs = int(round(col_shift)), int(round(row_shift))
+            c0, c1 = max(0, cs), min(ma["width"], cs+mb["width"])
+            r0, r1 = max(0, rs), min(ma["height"], rs+mb["height"])
+            overlap = {"columns": max(0,c1-c0), "rows": max(0,r1-r0),
+                       "A_window": [c0,r0,c1-c0,r1-r0],
+                       "B_window": [c0-cs,r0-rs,c1-c0,r1-r0]}
+        else:
+            overlap = None
+        ma["B_to_A_pixel_shift"] = [round(col_shift,6), round(row_shift,6)] if same_lattice else None
+        ma["integer_pixel_lattice_aligned"] = bool(integer_shift)
+        ma["common_overlap_pixels"] = overlap
+        print(pol.upper(), "INTEGER_PIXEL_LATTICE_ALIGNED:", bool(integer_shift))
+        print(pol.upper(), "B_TO_A_PIXEL_SHIFT:", ma["B_to_A_pixel_shift"])
+        print(pol.upper(), "COMMON_OVERLAP:", json.dumps(overlap))
         print(pol.upper(), "A_META:", json.dumps({k:v for k,v in ma.items() if k != "sample"}))
         print(pol.upper(), "B_META:", json.dumps({k:v for k,v in mb.items() if k != "sample"}))
     result = {
@@ -113,7 +131,7 @@ def main():
         "raster_metadata": reports,
         "quantitative_comparison_enabled": False,
         "gps_candidates_enabled": False,
-        "reason": "Preflight metadata only. Radiometric calibration, temporal co-registration, robust change validation and independent field truth are not established by this check.",
+        "reason": "Preflight only. Integer-pixel lattice overlap may be established, but radiometric calibration, temporal co-registration accuracy, robust change validation and independent field truth are not established by this check.",
     }
     with open("v813-preflight.json", "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
