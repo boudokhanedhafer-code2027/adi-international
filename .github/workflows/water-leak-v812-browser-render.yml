@@ -92,15 +92,19 @@ jobs:
                 return 'rgba('+n+','+n+','+n+',0.78)';
               }});
               layer.addTo(window.__adiMap);
-              return {sceneId:scene.id,date:scene.properties.datetime,width:w,height:h,projection:gr.projection,validPreviewPixels:valid,canvasDataUrl:canvas.toDataURL(),layerBounds:layer.getBounds().isValid()};
-            });
-            await page.evaluate(r => {
+              window.__adiMap.fitBounds(layer.getBounds());
               const host=document.getElementById('radarPreviews');
               const card=host.querySelector('.radar-preview');
-              const img=document.createElement('img');img.id='real-raster-preview';img.src=r.canvasDataUrl;img.style.width='320px';img.style.height='200px';
+              const img=document.createElement('img');img.id='real-raster-preview';img.src=canvas.toDataURL();img.style.width='320px';img.style.height='200px';
               card.innerHTML='<b>Sentinel-1 VV — raster réel</b>';card.appendChild(img);
-              window.__adiMap.fitBounds(window.__adiRasterLayer.getBounds());
-            }, raster).catch(async () => {});
+              return {sceneId:scene.id,date:scene.properties.datetime,width:w,height:h,projection:gr.projection,validPreviewPixels:valid,layerBounds:layer.getBounds().isValid(),leafletLayerAdded:true};
+            });
+            const rendered=await page.evaluate(()=>({
+              map:!!document.querySelector('#map .leaflet-container'),
+              tiles:document.querySelectorAll('#map .leaflet-tile').length,
+              previewCanvas:!!document.querySelector('#real-raster-preview'),
+              mapSize:document.getElementById('map').getBoundingClientRect().toJSON()
+            }));
             assert.ok(raster.validPreviewPixels>0,'Aucun pixel valide affichable dans le navigateur.');
             assert.ok(raster.layerBounds,'Emprise Leaflet invalide.');
             const rendered=await page.evaluate(()=>({
@@ -111,7 +115,9 @@ jobs:
             }));
             assert.ok(rendered.map,'Carte Leaflet non initialisée.');
             assert.ok(rendered.mapSize.width>0&&rendered.mapSize.height>0,'Carte sans dimensions visibles.');
-            console.log('REAL RASTER BROWSER RENDER:',JSON.stringify({raster:{...raster,canvasDataUrl:'[omitted]'},rendered,pageErrors:errors}));
+            assert.ok(raster.leafletLayerAdded,'Couche GeoRaster non ajoutée à Leaflet.');
+            assert.equal(errors.length,0,'Erreurs JavaScript navigateur: '+errors.join(' | '));
+            console.log('REAL RASTER BROWSER RENDER:',JSON.stringify({raster,rendered,pageErrors:errors}));
             await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
