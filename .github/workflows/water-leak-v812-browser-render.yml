@@ -71,18 +71,26 @@ jobs:
               const raw=scene.assets.vv.href.split('?')[0];
               const url=raw.includes('.blob.core.windows.net/')?raw+'?'+token:scene.assets.vv.href;
               const gr=await window.parseGeoraster(url);
-              if(!gr || !gr.width || !gr.height || !gr.values?.[0]) throw new Error('Décodage COG incomplet : '+JSON.stringify({isObject:!!gr,keys:gr?Object.keys(gr):[],width:gr?.width,height:gr?.height,valuesType:typeof gr?.values,valuesLength:gr?.values?.length,band0Type:typeof gr?.values?.[0],band0Constructor:gr?.values?.[0]?.constructor?.name,mins:gr?.mins,maxs:gr?.maxs,projection:gr?.projection}));
+              if(!gr || !gr.width || !gr.height || typeof gr.getValues!=='function') throw new Error('Objet COG GeoRaster invalide : '+JSON.stringify({isObject:!!gr,keys:gr?Object.keys(gr):[],width:gr?.width,height:gr?.height,projection:gr?.projection,getValuesType:typeof gr?.getValues}));
+              // Les COG utilisent getValues(options) : ils ne matérialisent pas gr.values.
+              // Lecture d'un aperçu 320x200 via les aperçus internes du COG.
+              const sampled=await gr.getValues({left:0,top:0,right:0,bottom:0,width:320,height:200});
+              const vals=sampled?.[0];
+              if(!Array.isArray(vals) || !Array.isArray(vals[0])) throw new Error('getValues() n’a pas retourné une matrice bande/ligne/colonne : '+JSON.stringify({type:typeof sampled,length:sampled?.length,bandType:typeof vals,bandLength:vals?.length,rowType:typeof vals?.[0]}));
               const canvas=document.createElement('canvas');canvas.width=320;canvas.height=200;
               const ctx=canvas.getContext('2d');
-              const vals=gr.values[0], h=gr.height,w=gr.width,lo=Number(gr.mins?.[0]),hi=Number(gr.maxs?.[0]),nd=Number(gr.noDataValue);
+              const nd=Number(gr.noDataValue);
+              const finite=vals.flat().map(Number).filter(v=>Number.isFinite(v)&&(!Number.isFinite(nd)||v!==nd));
+              if(!finite.length) throw new Error('Aucun pixel VV valide dans l’aperçu COG.');
+              const lo=Math.min(...finite),hi=Math.max(...finite);
               let valid=0;
               const image=ctx.createImageData(canvas.width,canvas.height);
               for(let y=0;y<canvas.height;y++) for(let x=0;x<canvas.width;x++){
-                const v=Number(vals[Math.min(h-1,Math.floor(y*h/canvas.height))]?.[Math.min(w-1,Math.floor(x*w/canvas.width))]);
+                const v=Number(vals[y]?.[x]);
                 const i=(y*canvas.width+x)*4;
                 const ok=Number.isFinite(v)&&(!Number.isFinite(nd)||v!==nd);
                 if(ok) valid++;
-                const n=ok&&Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo?Math.max(0,Math.min(255,Math.round((v-lo)/(hi-lo)*255))):0;
+                const n=ok&&hi>lo?Math.max(0,Math.min(255,Math.round((v-lo)/(hi-lo)*255))):0;
                 image.data[i]=n;image.data[i+1]=n;image.data[i+2]=n;image.data[i+3]=ok?255:0;
               }
               ctx.putImageData(image,0,0);
