@@ -64,9 +64,12 @@ jobs:
           console.log("Relative orbit:", scene.properties?.["sat:relative_orbit"] ?? "not supplied");
           console.log("Polarizations:", JSON.stringify(scene.properties?.["sar:polarizations"] || []));
 
-          const isTiff = b => b.length >= 4 &&
-            ((b[0] === 0x49 && b[1] === 0x49 && ((b[2] === 42 && b[3] === 0) || (b[2] === 43 && b[3] === 0))) ||
-             (b[0] === 0x4d && b[1] === 0x4d && ((b[2] === 0 && b[3] === 42) || (b[2] === 0 && b[3] === 43)));
+          const isTiff = b => {
+            if (b.length < 4) return false;
+            const littleEndian = b[0] === 0x49 && b[1] === 0x49 && b[3] === 0 && (b[2] === 42 || b[2] === 43);
+            const bigEndian = b[0] === 0x4d && b[1] === 0x4d && b[2] === 0 && (b[3] === 42 || b[3] === 43);
+            return littleEndian || bigEndian;
+          };
 
           async function inspectAsset(key) {
             const rawHref = scene.assets[key].href;
