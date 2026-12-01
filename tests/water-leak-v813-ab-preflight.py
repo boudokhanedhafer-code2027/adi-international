@@ -62,6 +62,83 @@ def open_asset(href, token):
             }
     return meta
 
+def validate_common_ab_pixels(a, b, token, reports):
+    """Read the same projected Abobo footprint on the common integer pixel lattice."""
+    import numpy as np
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window, from_bounds
+
+    validation = {}
+    for pol in ("vv", "vh"):
+        if pol not in reports or not reports[pol]["A"].get("integer_pixel_lattice_aligned"):
+            validation[pol] = {"status": "BLOCKED", "reason": "common pixel lattice not established"}
+            continue
+        clean_a = a[pol].split("?", 1)[0]
+        clean_b = b[pol].split("?", 1)[0]
+        signed_a = clean_a + "?" + token if ".blob.core.windows.net/" in clean_a else a[pol]
+        signed_b = clean_b + "?" + token if ".blob.core.windows.net/" in clean_b else b[pol]
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                          GDAL_HTTP_MAX_RETRY="2",
+                          GDAL_HTTP_RETRY_DELAY="1",
+                          CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff"):
+            with rasterio.open(signed_a) as da, rasterio.open(signed_b) as db:
+                ma, mb = reports[pol]["A"], reports[pol]["B"]
+                shift = ma["B_to_A_pixel_shift"]
+                cs, rs = int(round(shift[0])), int(round(shift[1]))
+                projected = transform_bounds("EPSG:4326", da.crs, *BBOX, densify_pts=21)
+                w = from_bounds(*projected, transform=da.transform)
+                col0 = max(6, 0, int(math.floor(w.col_off)))
+                row0 = max(0, int(math.floor(w.row_off)))
+                col1 = min(da.width, 6 + db.width, int(math.ceil(w.col_off + w.width)))
+                row1 = min(da.height, int(math.ceil(w.row_off + w.height)))
+                width, height = col1-col0, row1-row0
+                if width <= 0 or height <= 0:
+                    validation[pol] = {"status": "BLOCKED", "reason": "Abobo bbox has no raster overlap"}
+                    continue
+                win_a = Window(col0, row0, width, height)
+                win_b = Window(col0-cs, row0-rs, width, height)
+                aa = da.read(1, window=win_a, masked=True)
+                bb = db.read(1, window=win_b, masked=True)
+                va = np.asarray(aa.data, dtype=np.float64)
+                vb = np.asarray(bb.data, dtype=np.float64)
+                valid = (~np.ma.getmaskarray(aa)) & (~np.ma.getmaskarray(bb)) & np.isfinite(va) & np.isfinite(vb)
+                count = int(valid.sum())
+                total = int(valid.size)
+                if count == 0:
+                    validation[pol] = {"status": "BLOCKED", "reason": "no paired valid pixels in Abobo window",
+                                       "window_shape": [height, width], "valid_pixels": 0}
+                    continue
+                av, bv = va[valid], vb[valid]
+                delta = av - bv
+                # Deterministic subset only for correlation to keep memory and runtime bounded.
+                step = max(1, count // 100000)
+                ac, bc = av[::step], bv[::step]
+                corr = float(np.corrcoef(ac, bc)[0, 1]) if len(ac) > 1 and np.std(ac) > 0 and np.std(bc) > 0 else None
+                med_delta = float(np.median(delta))
+                mad_delta = float(np.median(np.abs(delta-med_delta)))
+                validation[pol] = {
+                    "status": "MEASURED_RAW_PIXELS_NOT_LEAK_EVIDENCE",
+                    "projected_crs": str(da.crs),
+                    "abobo_bbox_epsg4326": BBOX,
+                    "window_shape_rows_cols": [height, width],
+                    "total_pixels_in_window": total,
+                    "paired_valid_pixels": count,
+                    "paired_valid_fraction": round(count/total, 6),
+                    "A_raw_percentiles_p05_p50_p95": [float(x) for x in np.percentile(av, [5,50,95])],
+                    "B_raw_percentiles_p05_p50_p95": [float(x) for x in np.percentile(bv, [5,50,95])],
+                    "A_minus_B_raw_percentiles_p05_p50_p95": [float(x) for x in np.percentile(delta, [5,50,95])],
+                    "A_minus_B_raw_median": med_delta,
+                    "A_minus_B_raw_mad": mad_delta,
+                    "sampled_raw_pixel_correlation": corr,
+                    "A_band_units": list(da.units) if da.units else None,
+                    "B_band_units": list(db.units) if db.units else None,
+                    "A_band_tags": da.tags(1),
+                    "B_band_tags": db.tags(1),
+                    "interpretation": "Descriptive comparison of stored raster values on the common projected grid only; no radiometric normalization, image tie-point co-registration assessment, leak classification, or GPS candidate generation."
+                }
+                print(pol.upper(), "ABOBO_COMMON_PIXEL_VALIDATION:", json.dumps(validation[pol], ensure_ascii=False))
+    return validation
+
 def main():
     print("V8.13 PREFLIGHT — Abobo —", START, "→", END)
     response = requests.post(STAC, json={
@@ -123,15 +200,17 @@ def main():
         print(pol.upper(), "COMMON_OVERLAP:", json.dumps(overlap))
         print(pol.upper(), "A_META:", json.dumps({k:v for k,v in ma.items() if k != "sample"}))
         print(pol.upper(), "B_META:", json.dumps({k:v for k,v in mb.items() if k != "sample"}))
+    pixel_validation = validate_common_ab_pixels(a, b, token, reports)
     result = {
-        "version": "V8.13-preflight",
+        "version": "V8.13-common-pixel-validation",
         "area": "Abobo, Abidjan, Côte d'Ivoire",
         "period": {"start": START, "end": END},
         "pair": [{"id": a["id"], "datetime": a["datetime"]}, {"id": b["id"], "datetime": b["datetime"]}],
         "raster_metadata": reports,
+        "common_pixel_validation": pixel_validation,
         "quantitative_comparison_enabled": False,
         "gps_candidates_enabled": False,
-        "reason": "Preflight only. Integer-pixel lattice overlap may be established, but radiometric calibration, temporal co-registration accuracy, robust change validation and independent field truth are not established by this check.",
+        "reason": "Common-pixel descriptive validation only. This does not establish radiometric calibration, image tie-point co-registration accuracy, robust leak inference or independent field truth.",
     }
     with open("v813-preflight.json", "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
