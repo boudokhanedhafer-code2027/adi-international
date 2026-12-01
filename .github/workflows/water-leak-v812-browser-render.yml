@@ -74,7 +74,7 @@ jobs:
               if(!gr || !gr.width || !gr.height || typeof gr.getValues!=='function') throw new Error('Objet COG GeoRaster invalide : '+JSON.stringify({isObject:!!gr,keys:gr?Object.keys(gr):[],width:gr?.width,height:gr?.height,projection:gr?.projection,getValuesType:typeof gr?.getValues}));
               // Les COG utilisent getValues(options) : ils ne matérialisent pas gr.values.
               // Lecture d'un aperçu 320x200 via les aperçus internes du COG.
-              const sampled=await gr.getValues({left:0,top:0,right:0,bottom:0,width:320,height:200});
+              const sampled=await gr.getValues({left:0,top:0,right:gr.width,bottom:gr.height,width:320,height:200,resampleMethod:'nearest'});
               const vals=sampled?.[0];
               if(!vals || typeof vals.length!=='number' || !vals[0] || typeof vals[0].length!=='number') throw new Error('getValues() n’a pas retourné une matrice de pixels exploitable : '+JSON.stringify({type:typeof sampled,length:sampled?.length,bandType:typeof vals,bandLength:vals?.length,rowType:typeof vals?.[0],rowLength:vals?.[0]?.length}));
               // GeoRaster renvoie ici des TypedArray pour chaque ligne : les convertir explicitement.
