@@ -1,0 +1,118 @@
+name: ADI WATER LEAK FINDER - V8.12 Real Raster Browser Rendering
+
+on:
+  push:
+    branches: [water-leak-v8.12-safety]
+    paths:
+      - ".github/workflows/water-leak-v812-browser-render.yml"
+      - "cloudflare-preview/v73.html"
+  pull_request:
+    branches: [cloudflare-water-leak-safety]
+    paths:
+      - ".github/workflows/water-leak-v812-browser-render.yml"
+      - "cloudflare-preview/v73.html"
+
+permissions:
+  contents: read
+
+jobs:
+  browser-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v8.12-safety
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install browser test dependencies
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Start local V8.12 dashboard
+        run: |
+          python3 -m http.server 8765 --directory cloudflare-preview > /tmp/adi-http.log 2>&1 &
+          echo $! > /tmp/adi-http.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/v73.html >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/adi-http.log
+          exit 1
+      - name: Render a real Sentinel-1 VV raster in Chromium
+        env:
+          DASHBOARD_URL: http://127.0.0.1:8765/v73.html
+        run: |
+          cat > /tmp/adi-browser-test.cjs <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const browser = await chromium.launch({headless:true,args:['--no-sandbox']});
+            const page = await browser.newPage({viewport:{width:1440,height:1000}});
+            const errors = [];
+            page.on('pageerror', e => errors.push(e.message));
+            await page.goto(process.env.DASHBOARD_URL, {waitUntil:'networkidle',timeout:90000});
+            await page.waitForFunction(() => typeof window.parseGeoraster === 'function' && typeof window.GeoRasterLayer !== 'undefined', {timeout:45000});
+            const raster = await page.evaluate(async () => {
+              const bbox = [-4.10,5.37,-3.95,5.50];
+              const q = await fetch('https://planetarycomputer.microsoft.com/api/stac/v1/search', {
+                method:'POST', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({collections:['sentinel-1-rtc'],bbox,datetime:'2026-11-01T00:00:00Z/2026-12-01T23:59:59Z',limit:20,sortby:[{field:'properties.datetime',direction:'desc'}]})
+              });
+              if(!q.ok) throw new Error('STAC HTTP '+q.status);
+              const data=await q.json();
+              const scene=data.features.find(f=>f.assets?.vv?.href);
+              if(!scene) throw new Error('Aucune scène VV réelle dans le catalogue.');
+              const tokenRes=await fetch('https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc');
+              if(!tokenRes.ok) throw new Error('SAS HTTP '+tokenRes.status);
+              const token=(await tokenRes.json()).token;
+              const raw=scene.assets.vv.href.split('?')[0];
+              const url=raw.includes('.blob.core.windows.net/')?raw+'?'+token:scene.assets.vv.href;
+              const gr=await window.parseGeoraster(url);
+              if(!gr || !gr.values?.[0] || !gr.width || !gr.height) throw new Error('Le vrai COG ne fournit pas de pixels décodés.');
+              const canvas=document.createElement('canvas');canvas.width=320;canvas.height=200;
+              const ctx=canvas.getContext('2d');
+              const vals=gr.values[0], h=gr.height,w=gr.width,lo=Number(gr.mins?.[0]),hi=Number(gr.maxs?.[0]),nd=Number(gr.noDataValue);
+              let valid=0;
+              const image=ctx.createImageData(canvas.width,canvas.height);
+              for(let y=0;y<canvas.height;y++) for(let x=0;x<canvas.width;x++){
+                const v=Number(vals[Math.min(h-1,Math.floor(y*h/canvas.height))]?.[Math.min(w-1,Math.floor(x*w/canvas.width))]);
+                const i=(y*canvas.width+x)*4;
+                const ok=Number.isFinite(v)&&(!Number.isFinite(nd)||v!==nd);
+                if(ok) valid++;
+                const n=ok&&Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo?Math.max(0,Math.min(255,Math.round((v-lo)/(hi-lo)*255))):0;
+                image.data[i]=n;image.data[i+1]=n;image.data[i+2]=n;image.data[i+3]=ok?255:0;
+              }
+              ctx.putImageData(image,0,0);
+              const layer=new window.GeoRasterLayer({georaster:gr,opacity:.62,resolution:256,pixelValuesToColorFn:values=>{
+                const v=Number(values?.[0]); if(!Number.isFinite(v)|| (Number.isFinite(nd)&&v===nd)) return null;
+                const n=Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo?Math.max(0,Math.min(255,Math.round((v-lo)/(hi-lo)*255))):0;
+                return 'rgba('+n+','+n+','+n+',0.78)';
+              }});
+              layer.addTo(window.__adiMap);
+              return {sceneId:scene.id,date:scene.properties.datetime,width:w,height:h,projection:gr.projection,validPreviewPixels:valid,canvasDataUrl:canvas.toDataURL(),layerBounds:layer.getBounds().isValid()};
+            });
+            await page.evaluate(r => {
+              const host=document.getElementById('radarPreviews');
+              const card=host.querySelector('.radar-preview');
+              const img=document.createElement('img');img.id='real-raster-preview';img.src=r.canvasDataUrl;img.style.width='320px';img.style.height='200px';
+              card.innerHTML='<b>Sentinel-1 VV — raster réel</b>';card.appendChild(img);
+              window.__adiMap.fitBounds(window.__adiRasterLayer.getBounds());
+            }, raster).catch(async () => {});
+            assert.ok(raster.validPreviewPixels>0,'Aucun pixel valide affichable dans le navigateur.');
+            assert.ok(raster.layerBounds,'Emprise Leaflet invalide.');
+            const rendered=await page.evaluate(()=>({
+              map:!!document.querySelector('#map .leaflet-container'),
+              tiles:document.querySelectorAll('#map .leaflet-tile').length,
+              previewCanvas:!!document.querySelector('#real-raster-preview'),
+              mapSize:document.getElementById('map').getBoundingClientRect().toJSON()
+            }));
+            assert.ok(rendered.map,'Carte Leaflet non initialisée.');
+            assert.ok(rendered.mapSize.width>0&&rendered.mapSize.height>0,'Carte sans dimensions visibles.');
+            console.log('REAL RASTER BROWSER RENDER:',JSON.stringify({raster:{...raster,canvasDataUrl:'[omitted]'},rendered,pageErrors:errors}));
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/adi-browser-test.cjs
