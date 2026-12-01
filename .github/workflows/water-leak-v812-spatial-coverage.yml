@@ -97,6 +97,7 @@ jobs:
 
           summaries = {}
           valid_masks = {}
+          roi_masks = {}
           grid_meta = {}
 
           for key in ("vv", "vh"):
@@ -162,6 +163,7 @@ jobs:
                           "nodata_of_covered_percent": round(100 * nodata_count / covered_count, 4) if covered_count else None,
                       }
                       valid_masks[key] = valid
+                      roi_masks[key] = roi
                       t = ds.transform
                       grid_meta[key] = {
                           "crs": str(ds.crs),
@@ -220,11 +222,16 @@ jobs:
 
           vv_valid = valid_masks["vv"]
           vh_valid = valid_masks["vh"]
-          both_valid = int(np.count_nonzero(vv_valid & vh_valid))
-          vv_only = int(np.count_nonzero(vv_valid & ~vh_valid))
-          vh_only = int(np.count_nonzero(~vv_valid & vh_valid))
-          neither = int(np.count_nonzero(~vv_valid & ~vh_valid))
+          roi_mask = roi_masks["vv"]
+          if not np.array_equal(roi_mask, roi_masks["vh"]):
+              raise RuntimeError("Masques de l'emprise VV/VH incompatibles.")
+          both_valid = int(np.count_nonzero(roi_mask & vv_valid & vh_valid))
+          vv_only = int(np.count_nonzero(roi_mask & vv_valid & ~vh_valid))
+          vh_only = int(np.count_nonzero(roi_mask & ~vv_valid & vh_valid))
+          neither = int(np.count_nonzero(roi_mask & ~vv_valid & ~vh_valid))
           roi_pixels = summaries["vv"]["roi_pixels"]
+          if both_valid + vv_only + vh_only + neither != roi_pixels:
+              raise RuntimeError("Le bilan des pixels VV/VH ne couvre pas exactement l'emprise pilote.")
           if summaries["vv"]["roi_pixels"] != summaries["vh"]["roi_pixels"]:
               raise RuntimeError("Masques de l'emprise VV/VH incompatibles.")
 
