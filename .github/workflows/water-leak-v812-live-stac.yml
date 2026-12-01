@@ -1,0 +1,104 @@
+name: ADI WATER LEAK FINDER - V8.12 Live STAC Check
+
+on:
+  push:
+    branches:
+      - water-leak-v8.12-safety
+    paths:
+      - ".github/workflows/water-leak-v812-live-stac.yml"
+  pull_request:
+    branches:
+      - cloudflare-water-leak-safety
+    paths:
+      - ".github/workflows/water-leak-v812-live-stac.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live-stac-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query public Sentinel-1 RTC STAC catalogue
+        env:
+          STAC_URL: https://planetarycomputer.microsoft.com/api/stac/v1/search
+        run: |
+          node --input-type=module <<'NODE'
+          const bbox = [-4.10, 5.37, -3.95, 5.50];
+          const start = "2026-09-01T00:00:00Z";
+          const end = "2026-12-01T23:59:59Z";
+          const body = {
+            collections: ["sentinel-1-rtc"],
+            bbox,
+            datetime: start + "/" + end,
+            limit: 20,
+            sortby: [{ field: "properties.datetime", direction: "desc" }]
+          };
+
+          const response = await fetch(process.env.STAC_URL, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "accept": "application/geo+json"
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(30000)
+          });
+
+          console.log("Catalogue HTTP:", response.status);
+          if (!response.ok) {
+            const detail = (await response.text()).slice(0, 700);
+            throw new Error("STAC request failed: HTTP " + response.status + " " + detail);
+          }
+
+          const data = await response.json();
+          if (!data || !Array.isArray(data.features)) {
+            throw new Error("STAC response does not contain a features array.");
+          }
+
+          const features = data.features;
+          const rows = features.map(f => {
+            const p = f.properties || {};
+            const assets = f.assets || {};
+            return {
+              id: f.id || "(no id)",
+              datetime: p.datetime || null,
+              platform: p.platform || p.constellation || null,
+              orbit: p["sat:relative_orbit"] ?? p["sat:relative_orbit_number"] ?? null,
+              mode: p["sar:instrument_mode"] ?? null,
+              product: p["sar:product_type"] ?? null,
+              polarizations: p["sar:polarizations"] ?? [],
+              vv: Boolean(assets.vv),
+              vh: Boolean(assets.vh),
+              geometry: Boolean(f.geometry)
+            };
+          });
+
+          console.log("Collection: sentinel-1-rtc");
+          console.log("BBox WGS84:", JSON.stringify(bbox));
+          console.log("Period UTC:", start, "to", end);
+          console.log("Scenes returned on first page:", rows.length);
+          console.log("Metadata summary:", JSON.stringify(rows, null, 2));
+
+          if (rows.length === 0) {
+            console.log("RESULT: catalogue reachable, but no scene returned for this area and period.");
+            process.exit(0);
+          }
+
+          const missingId = rows.filter(r => r.id === "(no id)").length;
+          const missingTime = rows.filter(r => !r.datetime).length;
+          const missingGeometry = rows.filter(r => !r.geometry).length;
+          const missingVv = rows.filter(r => !r.vv).length;
+          const missingVh = rows.filter(r => !r.vh).length;
+          console.log("Quality counts:", JSON.stringify({
+            missingId, missingTime, missingGeometry, missingVv, missingVh
+          }));
+
+          if (missingId || missingTime || missingGeometry) {
+            throw new Error("Catalogue returned scenes with essential STAC fields missing.");
+          }
+
+          console.log("RESULT: live catalogue response and essential scene metadata validated.");
+          console.log("LIMIT: this check does not download COG rasters, test browser rendering, or detect underground leaks.");
+          NODE
