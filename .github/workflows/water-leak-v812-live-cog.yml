@@ -1,0 +1,104 @@
+name: ADI WATER LEAK FINDER - V8.12 Live COG Raster Check
+
+on:
+  push:
+    branches:
+      - water-leak-v8.12-safety
+    paths:
+      - ".github/workflows/water-leak-v812-live-cog.yml"
+  pull_request:
+    branches:
+      - cloudflare-water-leak-safety
+    paths:
+      - ".github/workflows/water-leak-v812-live-cog.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live-cog-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check signed VV and VH Cloud Optimized GeoTIFF assets
+        env:
+          STAC_URL: https://planetarycomputer.microsoft.com/api/stac/v1/search
+          TOKEN_URL: https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc
+        run: |
+          node --input-type=module <<'NODE'
+          const bbox = [-4.10, 5.37, -3.95, 5.50];
+          const start = "2026-11-01T00:00:00Z";
+          const end = "2026-12-01T23:59:59Z";
+          const query = {
+            collections: ["sentinel-1-rtc"],
+            bbox,
+            datetime: start + "/" + end,
+            limit: 10,
+            sortby: [{ field: "properties.datetime", direction: "desc" }]
+          };
+
+          const stacResponse = await fetch(process.env.STAC_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/geo+json" },
+            body: JSON.stringify(query),
+            signal: AbortSignal.timeout(30000)
+          });
+          console.log("STAC HTTP:", stacResponse.status);
+          if (!stacResponse.ok) throw new Error("STAC search failed: HTTP " + stacResponse.status);
+          const stac = await stacResponse.json();
+          if (!Array.isArray(stac.features) || stac.features.length === 0) {
+            throw new Error("No Sentinel-1 RTC scenes available for the selected area and period.");
+          }
+
+          const tokenResponse = await fetch(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) });
+          console.log("SAS token endpoint HTTP:", tokenResponse.status);
+          if (!tokenResponse.ok) throw new Error("SAS token endpoint failed: HTTP " + tokenResponse.status);
+          const tokenData = await tokenResponse.json();
+          const sas = tokenData?.token;
+          if (typeof sas !== "string" || !sas.trim()) throw new Error("SAS token missing from token response.");
+
+          const scene = stac.features.find(f => f.assets?.vv?.href && f.assets?.vh?.href);
+          if (!scene) throw new Error("No returned scene has both VV and VH assets.");
+          console.log("Selected scene:", scene.id);
+          console.log("Acquisition UTC:", scene.properties?.datetime || "not supplied");
+          console.log("Relative orbit:", scene.properties?.["sat:relative_orbit"] ?? "not supplied");
+          console.log("Polarizations:", JSON.stringify(scene.properties?.["sar:polarizations"] || []));
+
+          const isTiff = b => b.length >= 4 &&
+            ((b[0] === 0x49 && b[1] === 0x49 && ((b[2] === 42 && b[3] === 0) || (b[2] === 43 && b[3] === 0))) ||
+             (b[0] === 0x4d && b[1] === 0x4d && ((b[2] === 0 && b[3] === 42) || (b[2] === 0 && b[3] === 43)));
+
+          async function inspectAsset(key) {
+            const rawHref = scene.assets[key].href;
+            const cleanHref = rawHref.split("?")[0];
+            const href = cleanHref.includes(".blob.core.windows.net/") ? cleanHref + "?" + sas : rawHref;
+            const response = await fetch(href, {
+              headers: { Range: "bytes=0-15" },
+              signal: AbortSignal.timeout(45000)
+            });
+            const contentType = response.headers.get("content-type") || "";
+            const contentRange = response.headers.get("content-range") || "";
+            const contentLength = response.headers.get("content-length") || "";
+            console.log(key.toUpperCase() + " HTTP:", response.status);
+            console.log(key.toUpperCase() + " Content-Type:", contentType);
+            console.log(key.toUpperCase() + " Content-Range:", contentRange || "(not supplied)");
+            console.log(key.toUpperCase() + " Content-Length:", contentLength || "(not supplied)");
+
+            if (response.status !== 206) {
+              await response.body?.cancel();
+              throw new Error(key.toUpperCase() + " did not honor the small byte-range request (expected HTTP 206).");
+            }
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            if (bytes.length < 4 || bytes.length > 64) {
+              throw new Error(key.toUpperCase() + " returned an unexpected byte-range length: " + bytes.length);
+            }
+            if (!isTiff(bytes)) throw new Error(key.toUpperCase() + " range does not start with a TIFF/BigTIFF signature.");
+            console.log(key.toUpperCase() + " TIFF header:", Array.from(bytes.slice(0, 4)).map(x => x.toString(16).padStart(2,"0")).join(" "));
+            console.log(key.toUpperCase() + " RESULT: signed raster asset reachable; TIFF header confirmed.");
+          }
+
+          await inspectAsset("vv");
+          await inspectAsset("vh");
+          console.log("RESULT: live signed VV and VH raster range checks passed.");
+          console.log("LIMIT: this checks raster access and TIFF headers only; it does not decode pixels, validate full affine/CRS/NoData, render the map, or establish underground leakage.");
+          NODE
