@@ -76,17 +76,19 @@ jobs:
               // Lecture d'un aperçu 320x200 via les aperçus internes du COG.
               const sampled=await gr.getValues({left:0,top:0,right:0,bottom:0,width:320,height:200});
               const vals=sampled?.[0];
-              if(!Array.isArray(vals) || !Array.isArray(vals[0])) throw new Error('getValues() n’a pas retourné une matrice bande/ligne/colonne : '+JSON.stringify({type:typeof sampled,length:sampled?.length,bandType:typeof vals,bandLength:vals?.length,rowType:typeof vals?.[0]}));
+              if(!vals || typeof vals.length!=='number' || !vals[0] || typeof vals[0].length!=='number') throw new Error('getValues() n’a pas retourné une matrice de pixels exploitable : '+JSON.stringify({type:typeof sampled,length:sampled?.length,bandType:typeof vals,bandLength:vals?.length,rowType:typeof vals?.[0],rowLength:vals?.[0]?.length}));
+              // GeoRaster renvoie ici des TypedArray pour chaque ligne : les convertir explicitement.
+              const rows=Array.from(vals,row=>Array.from(row,Number));
               const canvas=document.createElement('canvas');canvas.width=320;canvas.height=200;
               const ctx=canvas.getContext('2d');
               const nd=Number(gr.noDataValue);
-              const finite=vals.flat().map(Number).filter(v=>Number.isFinite(v)&&(!Number.isFinite(nd)||v!==nd));
+              const finite=rows.flat().filter(v=>Number.isFinite(v)&&(!Number.isFinite(nd)||v!==nd));
               if(!finite.length) throw new Error('Aucun pixel VV valide dans l’aperçu COG.');
               const lo=Math.min(...finite),hi=Math.max(...finite);
               let valid=0;
               const image=ctx.createImageData(canvas.width,canvas.height);
               for(let y=0;y<canvas.height;y++) for(let x=0;x<canvas.width;x++){
-                const v=Number(vals[y]?.[x]);
+                const v=rows[y]?.[x];
                 const i=(y*canvas.width+x)*4;
                 const ok=Number.isFinite(v)&&(!Number.isFinite(nd)||v!==nd);
                 if(ok) valid++;
@@ -105,7 +107,7 @@ jobs:
               const card=host.querySelector('.radar-preview');
               const img=document.createElement('img');img.id='real-raster-preview';img.src=canvas.toDataURL();img.style.width='320px';img.style.height='200px';
               card.innerHTML='<b>Sentinel-1 VV — raster réel</b>';card.appendChild(img);
-              return {sceneId:scene.id,date:scene.properties.datetime,width:w,height:h,projection:gr.projection,validPreviewPixels:valid,layerBounds:layer.getBounds().isValid(),leafletLayerAdded:true};
+              return {sceneId:scene.id,date:scene.properties.datetime,width:gr.width,height:gr.height,projection:gr.projection,previewWidth:canvas.width,previewHeight:canvas.height,validPreviewPixels:valid,layerBounds:layer.getBounds().isValid(),leafletLayerAdded:true};
             });
             assert.ok(raster.validPreviewPixels>0,'Aucun pixel valide affichable dans le navigateur.');
             assert.ok(raster.layerBounds,'Emprise Leaflet invalide.');
