@@ -28,8 +28,9 @@ export async function onRequest({ request }) {
     const scenes=features.slice(0,limit).map(f=>{
       const p=f.properties||{};
       const assets=Object.fromEntries(wanted.filter(k=>f.assets?.[k]?.href).map(k=>[k,{href:signHref(f.assets[k].href),title:f.assets[k].title||k}]));
+      const sa=f.assets?.SCL||{};const pp=sa.proj||{};const sclMetadata={epsg:sa["proj:epsg"]??pp.epsg??p["proj:epsg"]??null,shape:sa["proj:shape"]??pp.shape??p["proj:shape"]??null,transform:sa["proj:transform"]??pp.transform??p["proj:transform"]??null,bbox:sa["proj:bbox"]??pp.bbox??p["proj:bbox"]??null,assetType:sa.type??null,assetRoles:sa.roles??null};
       const cloud=Number(p["eo:cloud_cover"]);
-      return {id:f.id||"scène sans identifiant",datetime:p.datetime||null,platform:p.platform||p.constellation||"Sentinel-2",cloudCover:Number.isFinite(cloud)?cloud:null,geometry:f.geometry,assets};
+      return {id:f.id||"scène sans identifiant",datetime:p.datetime||null,platform:p.platform||p.constellation||"Sentinel-2",cloudCover:Number.isFinite(cloud)?cloud:null,geometry:f.geometry,sclMetadata,assets};
     });
     return Response.json({source:"Microsoft Planetary Computer STAC",collection:"sentinel-2-l2a",bbox,datetime:start+"/"+stop,requestedLimit:limit,count:scenes.length,rawFeatureCount:features.length,diagnostic:features.length?"Scènes L2A retournées par le catalogue ; chaque bande garde son nom et sa résolution native.":"Aucune scène Sentinel-2 L2A pour cette emprise et cette période.",scenes,notice:"Sentinel-2 est optique multispectral. B02/B03/B04/B08 sont généralement à 10 m ; B11/B12 et SCL à 20 m. Les scènes nuageuses ou masquées doivent être contrôlées avant toute interprétation. Aucune détection de fuite n'est établie."},{headers:{...cors,"cache-control":"public, max-age=300"}});
   } catch(e){return Response.json({error:e.message||"Erreur Sentinel-2."},{status:500,headers:cors});}
