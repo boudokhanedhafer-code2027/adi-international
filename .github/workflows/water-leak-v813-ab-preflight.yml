@@ -1,0 +1,46 @@
+name: ADI WATER LEAK FINDER - V8.13 Sentinel-1 A-B preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Début UTC (YYYY-MM-DDTHH:MM:SSZ)"
+        required: false
+        default: "2026-09-01T00:00:00Z"
+      end:
+        description: "Fin UTC (YYYY-MM-DDTHH:MM:SSZ)"
+        required: false
+        default: "2026-12-01T23:59:59Z"
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - ".github/workflows/water-leak-v813-ab-preflight.yml"
+      - "tests/water-leak-v813-ab-preflight.py"
+
+permissions:
+  contents: read
+
+jobs:
+  sentinel-ab-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster validation libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio
+      - name: Find and inspect a compatible real Sentinel-1 pair over Abobo
+        env:
+          START: ${{ inputs.start || '2026-09-01T00:00:00Z' }}
+          END: ${{ inputs.end || '2026-12-01T23:59:59Z' }}
+        run: python tests/water-leak-v813-ab-preflight.py
+      - name: Upload preflight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-preflight
+          path: v813-preflight.json
+          if-no-files-found: warn
