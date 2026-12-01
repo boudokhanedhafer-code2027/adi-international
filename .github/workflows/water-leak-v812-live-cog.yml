@@ -1,0 +1,245 @@
+name: ADI WATER LEAK FINDER - V8.12 Live COG Raster Check
+
+on:
+  push:
+    branches:
+      - water-leak-v8.12-safety
+    paths:
+      - ".github/workflows/water-leak-v812-live-cog.yml"
+  pull_request:
+    branches:
+      - cloudflare-water-leak-safety
+    paths:
+      - ".github/workflows/water-leak-v812-live-cog.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live-cog-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check signed VV and VH Cloud Optimized GeoTIFF assets
+        env:
+          STAC_URL: https://planetarycomputer.microsoft.com/api/stac/v1/search
+          TOKEN_URL: https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc
+        run: |
+          node --input-type=module <<'NODE'
+          const bbox = [-4.10, 5.37, -3.95, 5.50];
+          const start = "2026-11-01T00:00:00Z";
+          const end = "2026-12-01T23:59:59Z";
+          const query = {
+            collections: ["sentinel-1-rtc"],
+            bbox,
+            datetime: start + "/" + end,
+            limit: 10,
+            sortby: [{ field: "properties.datetime", direction: "desc" }]
+          };
+
+          const stacResponse = await fetch(process.env.STAC_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/geo+json" },
+            body: JSON.stringify(query),
+            signal: AbortSignal.timeout(30000)
+          });
+          console.log("STAC HTTP:", stacResponse.status);
+          if (!stacResponse.ok) throw new Error("STAC search failed: HTTP " + stacResponse.status);
+          const stac = await stacResponse.json();
+          if (!Array.isArray(stac.features) || stac.features.length === 0) {
+            throw new Error("No Sentinel-1 RTC scenes available for the selected area and period.");
+          }
+
+          const tokenResponse = await fetch(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) });
+          console.log("SAS token endpoint HTTP:", tokenResponse.status);
+          if (!tokenResponse.ok) throw new Error("SAS token endpoint failed: HTTP " + tokenResponse.status);
+          const tokenData = await tokenResponse.json();
+          const sas = tokenData?.token;
+          if (typeof sas !== "string" || !sas.trim()) throw new Error("SAS token missing from token response.");
+
+          const scene = stac.features.find(f => f.assets?.vv?.href && f.assets?.vh?.href);
+          if (!scene) throw new Error("No returned scene has both VV and VH assets.");
+          console.log("Selected scene:", scene.id);
+          console.log("Acquisition UTC:", scene.properties?.datetime || "not supplied");
+          console.log("Relative orbit:", scene.properties?.["sat:relative_orbit"] ?? "not supplied");
+          console.log("Polarizations:", JSON.stringify(scene.properties?.["sar:polarizations"] || []));
+
+          const isTiff = b => {
+            if (b.length < 4) return false;
+            const littleEndian = b[0] === 0x49 && b[1] === 0x49 && b[3] === 0 && (b[2] === 42 || b[2] === 43);
+            const bigEndian = b[0] === 0x4d && b[1] === 0x4d && b[2] === 0 && (b[3] === 42 || b[3] === 43);
+            return littleEndian || bigEndian;
+          };
+
+          async function inspectAsset(key) {
+            const rawHref = scene.assets[key].href;
+            const cleanHref = rawHref.split("?")[0];
+            const href = cleanHref.includes(".blob.core.windows.net/") ? cleanHref + "?" + sas : rawHref;
+            const response = await fetch(href, {
+              headers: { Range: "bytes=0-15" },
+              signal: AbortSignal.timeout(45000)
+            });
+            const contentType = response.headers.get("content-type") || "";
+            const contentRange = response.headers.get("content-range") || "";
+            const contentLength = response.headers.get("content-length") || "";
+            console.log(key.toUpperCase() + " HTTP:", response.status);
+            console.log(key.toUpperCase() + " Content-Type:", contentType);
+            console.log(key.toUpperCase() + " Content-Range:", contentRange || "(not supplied)");
+            console.log(key.toUpperCase() + " Content-Length:", contentLength || "(not supplied)");
+
+            if (response.status !== 206) {
+              await response.body?.cancel();
+              throw new Error(key.toUpperCase() + " did not honor the small byte-range request (expected HTTP 206).");
+            }
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            if (bytes.length < 4 || bytes.length > 64) {
+              throw new Error(key.toUpperCase() + " returned an unexpected byte-range length: " + bytes.length);
+            }
+            if (!isTiff(bytes)) throw new Error(key.toUpperCase() + " range does not start with a TIFF/BigTIFF signature.");
+            console.log(key.toUpperCase() + " TIFF header:", Array.from(bytes.slice(0, 4)).map(x => x.toString(16).padStart(2,"0")).join(" "));
+            console.log(key.toUpperCase() + " RESULT: signed raster asset reachable; TIFF header confirmed.");
+          }
+
+          await inspectAsset("vv");
+          await inspectAsset("vh");
+          console.log("RESULT: live signed VV and VH raster range checks passed.");
+          console.log("LIMIT: this checks raster access and TIFF headers only; it does not decode pixels, validate full affine/CRS/NoData, render the map, or establish underground leakage.");
+          NODE
+      - name: Decode real raster pixels and inspect georeferencing
+        env:
+          GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+          GDAL_HTTP_MAX_RETRY: "2"
+          GDAL_HTTP_RETRY_DELAY: "1"
+          CPL_VSIL_CURL_ALLOWED_EXTENSIONS: .tif,.tiff
+        run: |
+          python -m pip install --quiet rasterio
+          python <<'PY'
+          import json, math, os
+          import requests
+          import rasterio
+          from rasterio.windows import Window
+
+          bbox = [-4.10, 5.37, -3.95, 5.50]
+          start = "2026-11-01T00:00:00Z"
+          end = "2026-12-01T23:59:59Z"
+          query = {
+              "collections": ["sentinel-1-rtc"],
+              "bbox": bbox,
+              "datetime": start + "/" + end,
+              "limit": 10,
+              "sortby": [{"field": "properties.datetime", "direction": "desc"}],
+          }
+          response = requests.post(
+              "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+              json=query, timeout=45
+          )
+          print("Raster metadata STAC HTTP:", response.status_code)
+          response.raise_for_status()
+          features = response.json().get("features", [])
+          scene = next((f for f in features if f.get("assets", {}).get("vv", {}).get("href")
+                        and f.get("assets", {}).get("vh", {}).get("href")), None)
+          if not scene:
+              raise RuntimeError("No scene with both VV and VH assets.")
+          token_response = requests.get(
+              "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
+              timeout=30
+          )
+          print("Raster metadata SAS HTTP:", token_response.status_code)
+          token_response.raise_for_status()
+          sas = token_response.json().get("token")
+          if not sas:
+              raise RuntimeError("SAS token unavailable.")
+
+          print("Raster scene:", scene["id"])
+          from rasterio.warp import transform as transform_coords
+          from rasterio.windows import Window
+
+          sample_size = 32
+          lonlat_points = [
+              ("center", -4.025, 5.435),
+              ("southwest", -4.085, 5.383),
+              ("southeast", -3.965, 5.383),
+              ("northwest", -4.085, 5.487),
+              ("northeast", -3.965, 5.487),
+          ]
+          grids = {}
+          samples = {}
+
+          for key in ("vv", "vh"):
+              raw_href = scene["assets"][key]["href"]
+              clean_href = raw_href.split("?", 1)[0]
+              href = clean_href + "?" + sas if ".blob.core.windows.net/" in clean_href else raw_href
+              with rasterio.Env(
+                  GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                  GDAL_HTTP_MAX_RETRY="2",
+                  CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff",
+              ):
+                  with rasterio.open(href) as ds:
+                      transform = ds.transform
+                      affine = [transform.a, transform.b, transform.c, transform.d, transform.e, transform.f]
+                      if not ds.crs:
+                          raise RuntimeError(key.upper() + ": CRS missing.")
+                      if not all(math.isfinite(v) for v in affine):
+                          raise RuntimeError(key.upper() + ": affine transform contains non-finite values.")
+                      if ds.width < 1 or ds.height < 1 or ds.count < 1:
+                          raise RuntimeError(key.upper() + ": invalid raster dimensions/band count.")
+                      if transform.a == 0 or transform.e == 0:
+                          raise RuntimeError(key.upper() + ": zero pixel resolution.")
+                      grids[key] = {
+                          "width": ds.width,
+                          "height": ds.height,
+                          "count": ds.count,
+                          "dtype": ds.dtypes[0],
+                          "crs": str(ds.crs),
+                          "transform": affine,
+                          "bounds": [ds.bounds.left, ds.bounds.bottom, ds.bounds.right, ds.bounds.top],
+                          "resolution": [transform.a, transform.e],
+                          "nodata": ds.nodata,
+                      }
+                      point_results = []
+                      for label, lon, lat in lonlat_points:
+                          xs, ys = transform_coords("EPSG:4326", ds.crs, [lon], [lat])
+                          col_float, row_float = (~transform) * (xs[0], ys[0])
+                          col, row = int(col_float), int(row_float)
+                          inside = 0 <= col < ds.width and 0 <= row < ds.height
+                          result = {
+                              "point": label,
+                              "wgs84": [lon, lat],
+                              "inside_raster": inside,
+                              "pixel": [col, row] if inside else None,
+                              "valid_pixels_in_window": 0,
+                          }
+                          if inside:
+                              xoff = max(0, min(col - sample_size // 2, ds.width - sample_size))
+                              yoff = max(0, min(row - sample_size // 2, ds.height - sample_size))
+                              win = Window(xoff, yoff, min(sample_size, ds.width - xoff), min(sample_size, ds.height - yoff))
+                              arr = ds.read(1, window=win, masked=True)
+                              values = arr.compressed()
+                              result["valid_pixels_in_window"] = int(values.size)
+                              if values.size and not all(math.isfinite(float(v)) for v in values[:min(100, values.size)]):
+                                  raise RuntimeError(key.upper() + ": non-finite sample values at " + label)
+                          point_results.append(result)
+                      samples[key] = point_results
+                      print(key.upper() + " grid:", json.dumps(grids[key]))
+                      print(key.upper() + " pilot samples:", json.dumps(point_results))
+                      if not any(p["valid_pixels_in_window"] > 0 for p in point_results):
+                          raise RuntimeError(key.upper() + ": no valid pixels at any of the five Abobo test coordinates.")
+
+          # Strict VV/VH co-registration assertions.
+          vv, vh = grids["vv"], grids["vh"]
+          for field in ("width", "height", "crs", "transform", "bounds", "resolution", "nodata"):
+              if vv[field] != vh[field]:
+                  raise RuntimeError("VV/VH grid mismatch for " + field + ": " + repr(vv[field]) + " != " + repr(vh[field]))
+          if vv["count"] < 1 or vh["count"] < 1:
+              raise RuntimeError("VV/VH raster has no readable band.")
+
+          # Both channels must map every pilot coordinate to the same raster pixel.
+          for vv_point, vh_point in zip(samples["vv"], samples["vh"]):
+              if vv_point["point"] != vh_point["point"] or vv_point["pixel"] != vh_point["pixel"]:
+                  raise RuntimeError("VV/VH coordinate-to-pixel mismatch at " + vv_point["point"])
+          print("ASSERTION PASSED: VV/VH share identical CRS, dimensions, affine transform, bounds, resolution and NoData.")
+          print("ASSERTION PASSED: all five Abobo WGS84 test points map to identical VV/VH pixel indices.")
+          print("RESULT: VV/VH geospatial co-registration checks passed.")
+          print("LIMIT: checks grid alignment and local sample availability only; no full-scene accuracy assessment, map rendering, A/B interpretation, or underground leak detection.")
+
+          PY
