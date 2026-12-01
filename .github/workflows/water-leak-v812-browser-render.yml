@@ -71,7 +71,7 @@ jobs:
               const raw=scene.assets.vv.href.split('?')[0];
               const url=raw.includes('.blob.core.windows.net/')?raw+'?'+token:scene.assets.vv.href;
               const gr=await window.parseGeoraster(url);
-              if(!gr || !gr.values?.[0] || !gr.width || !gr.height) throw new Error('Le vrai COG ne fournit pas de pixels décodés.');
+              if(!gr || !gr.width || !gr.height || !gr.values?.[0]) throw new Error('Décodage COG incomplet : '+JSON.stringify({isObject:!!gr,keys:gr?Object.keys(gr):[],width:gr?.width,height:gr?.height,valuesType:typeof gr?.values,valuesLength:gr?.values?.length,band0Type:typeof gr?.values?.[0],band0Constructor:gr?.values?.[0]?.constructor?.name,mins:gr?.mins,maxs:gr?.maxs,projection:gr?.projection}));
               const canvas=document.createElement('canvas');canvas.width=320;canvas.height=200;
               const ctx=canvas.getContext('2d');
               const vals=gr.values[0], h=gr.height,w=gr.width,lo=Number(gr.mins?.[0]),hi=Number(gr.maxs?.[0]),nd=Number(gr.noDataValue);
