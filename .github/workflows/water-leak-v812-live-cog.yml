@@ -169,11 +169,25 @@ jobs:
                           raise RuntimeError(key.upper() + ": affine transform contains non-finite values.")
                       if ds.width < 1 or ds.height < 1 or ds.count < 1:
                           raise RuntimeError(key.upper() + ": invalid raster dimensions/band count.")
-                      win = Window(0, 0, min(32, ds.width), min(32, ds.height))
-                      arr = ds.read(1, window=win, masked=True)
-                      valid = arr.compressed()
-                      if valid.size == 0:
-                          raise RuntimeError(key.upper() + ": sample window contains no valid pixels.")
+                      sample_size = 32
+                      offsets = [
+                          (0, 0),
+                          (max(0, (ds.width - sample_size) // 2), max(0, (ds.height - sample_size) // 2)),
+                          (max(0, ds.width - sample_size), max(0, ds.height - sample_size)),
+                          (max(0, ds.width // 4), max(0, ds.height // 4)),
+                          (max(0, (3 * ds.width) // 4 - sample_size), max(0, (3 * ds.height) // 4 - sample_size)),
+                      ]
+                      valid = None
+                      chosen = None
+                      for col, row in offsets:
+                          win = Window(col, row, min(sample_size, ds.width - col), min(sample_size, ds.height - row))
+                          arr = ds.read(1, window=win, masked=True)
+                          candidate = arr.compressed()
+                          if candidate.size:
+                              valid, chosen = candidate, win
+                              break
+                      if valid is None:
+                          raise RuntimeError(key.upper() + ": no valid pixels found in five distributed sample windows.")
                       if not all(math.isfinite(float(v)) for v in valid[:min(100, valid.size)]):
                           raise RuntimeError(key.upper() + ": non-finite sample values.")
                       print(key.upper() + " metadata:", json.dumps({
@@ -184,7 +198,8 @@ jobs:
                           "crs": str(ds.crs),
                           "transform": values,
                           "nodata": ds.nodata,
-                          "sample_window": [int(win.width), int(win.height)],
+                          "sample_window_origin": [int(chosen.col_off), int(chosen.row_off)],
+                          "sample_window_size": [int(chosen.width), int(chosen.height)],
                           "valid_sample_pixels": int(valid.size),
                           "sample_min": float(valid.min()),
                           "sample_max": float(valid.max()),
