@@ -151,6 +151,20 @@ jobs:
               raise RuntimeError("SAS token unavailable.")
 
           print("Raster scene:", scene["id"])
+          from rasterio.warp import transform as transform_coords
+          from rasterio.windows import Window
+
+          sample_size = 32
+          lonlat_points = [
+              ("center", -4.025, 5.435),
+              ("southwest", -4.085, 5.383),
+              ("southeast", -3.965, 5.383),
+              ("northwest", -4.085, 5.487),
+              ("northeast", -3.965, 5.487),
+          ]
+          grids = {}
+          samples = {}
+
           for key in ("vv", "vh"):
               raw_href = scene["assets"][key]["href"]
               clean_href = raw_href.split("?", 1)[0]
@@ -162,59 +176,70 @@ jobs:
               ):
                   with rasterio.open(href) as ds:
                       transform = ds.transform
-                      values = [transform.a, transform.b, transform.c, transform.d, transform.e, transform.f]
+                      affine = [transform.a, transform.b, transform.c, transform.d, transform.e, transform.f]
                       if not ds.crs:
                           raise RuntimeError(key.upper() + ": CRS missing.")
-                      if not all(math.isfinite(v) for v in values):
+                      if not all(math.isfinite(v) for v in affine):
                           raise RuntimeError(key.upper() + ": affine transform contains non-finite values.")
                       if ds.width < 1 or ds.height < 1 or ds.count < 1:
                           raise RuntimeError(key.upper() + ": invalid raster dimensions/band count.")
-                      from rasterio.warp import transform as transform_coords
-                      sample_size = 32
-                      lonlat_points = [
-                          (-4.025, 5.435),
-                          (-4.085, 5.383),
-                          (-3.965, 5.383),
-                          (-4.085, 5.487),
-                          (-3.965, 5.487),
-                      ]
-                      valid = None
-                      chosen = None
-                      chosen_point = None
-                      for lon, lat in lonlat_points:
-                          xs, ys = transform_coords("EPSG:4326", ds.crs, [lon], [lat])
-                          col_float, row_float = (~ds.transform) * (xs[0], ys[0])
-                          col, row = int(col_float), int(row_float)
-                          if col < 0 or row < 0 or col >= ds.width or row >= ds.height:
-                              continue
-                          col = max(0, min(col - sample_size // 2, ds.width - sample_size))
-                          row = max(0, min(row - sample_size // 2, ds.height - sample_size))
-                          win = Window(col, row, min(sample_size, ds.width - col), min(sample_size, ds.height - row))
-                          arr = ds.read(1, window=win, masked=True)
-                          candidate = arr.compressed()
-                          if candidate.size:
-                              valid, chosen, chosen_point = candidate, win, [lon, lat]
-                              break
-                      if valid is None:
-                          raise RuntimeError(key.upper() + ": no valid pixels found at the five Abobo test coordinates.")
-                      if not all(math.isfinite(float(v)) for v in valid[:min(100, valid.size)]):
-                          raise RuntimeError(key.upper() + ": non-finite sample values.")
-                      print(key.upper() + " metadata:", json.dumps({
+                      if transform.a == 0 or transform.e == 0:
+                          raise RuntimeError(key.upper() + ": zero pixel resolution.")
+                      grids[key] = {
                           "width": ds.width,
                           "height": ds.height,
-                          "bands": ds.count,
+                          "count": ds.count,
                           "dtype": ds.dtypes[0],
                           "crs": str(ds.crs),
-                          "transform": values,
+                          "transform": affine,
+                          "bounds": [ds.bounds.left, ds.bounds.bottom, ds.bounds.right, ds.bounds.top],
+                          "resolution": [transform.a, transform.e],
                           "nodata": ds.nodata,
-                          "sample_coordinate_wgs84": chosen_point,
-                          "sample_window_origin": [int(chosen.col_off), int(chosen.row_off)],
-                          "sample_window_size": [int(chosen.width), int(chosen.height)],
-                          "valid_sample_pixels": int(valid.size),
-                          "sample_min": float(valid.min()),
-                          "sample_max": float(valid.max()),
-                      }))
-                      print(key.upper() + " RESULT: raster opened and pixel window decoded.")
-          print("RESULT: VV/VH raster decoding and basic georeferencing checks passed.")
-          print("LIMIT: one small sample window only; this is not a complete spatial quality audit or leak detection.")
+                      }
+                      point_results = []
+                      for label, lon, lat in lonlat_points:
+                          xs, ys = transform_coords("EPSG:4326", ds.crs, [lon], [lat])
+                          col_float, row_float = (~transform) * (xs[0], ys[0])
+                          col, row = int(col_float), int(row_float)
+                          inside = 0 <= col < ds.width and 0 <= row < ds.height
+                          result = {
+                              "point": label,
+                              "wgs84": [lon, lat],
+                              "inside_raster": inside,
+                              "pixel": [col, row] if inside else None,
+                              "valid_pixels_in_window": 0,
+                          }
+                          if inside:
+                              xoff = max(0, min(col - sample_size // 2, ds.width - sample_size))
+                              yoff = max(0, min(row - sample_size // 2, ds.height - sample_size))
+                              win = Window(xoff, yoff, min(sample_size, ds.width - xoff), min(sample_size, ds.height - yoff))
+                              arr = ds.read(1, window=win, masked=True)
+                              values = arr.compressed()
+                              result["valid_pixels_in_window"] = int(values.size)
+                              if values.size and not all(math.isfinite(float(v)) for v in values[:min(100, values.size)]):
+                                  raise RuntimeError(key.upper() + ": non-finite sample values at " + label)
+                          point_results.append(result)
+                      samples[key] = point_results
+                      print(key.upper() + " grid:", json.dumps(grids[key]))
+                      print(key.upper() + " pilot samples:", json.dumps(point_results))
+                      if not any(p["valid_pixels_in_window"] > 0 for p in point_results):
+                          raise RuntimeError(key.upper() + ": no valid pixels at any of the five Abobo test coordinates.")
+
+          # Strict VV/VH co-registration assertions.
+          vv, vh = grids["vv"], grids["vh"]
+          for field in ("width", "height", "crs", "transform", "bounds", "resolution", "nodata"):
+              if vv[field] != vh[field]:
+                  raise RuntimeError("VV/VH grid mismatch for " + field + ": " + repr(vv[field]) + " != " + repr(vh[field]))
+          if vv["count"] < 1 or vh["count"] < 1:
+              raise RuntimeError("VV/VH raster has no readable band.")
+
+          # Both channels must map every pilot coordinate to the same raster pixel.
+          for vv_point, vh_point in zip(samples["vv"], samples["vh"]):
+              if vv_point["point"] != vh_point["point"] or vv_point["pixel"] != vh_point["pixel"]:
+                  raise RuntimeError("VV/VH coordinate-to-pixel mismatch at " + vv_point["point"])
+          print("ASSERTION PASSED: VV/VH share identical CRS, dimensions, affine transform, bounds, resolution and NoData.")
+          print("ASSERTION PASSED: all five Abobo WGS84 test points map to identical VV/VH pixel indices.")
+          print("RESULT: VV/VH geospatial co-registration checks passed.")
+          print("LIMIT: checks grid alignment and local sample availability only; no full-scene accuracy assessment, map rendering, A/B interpretation, or underground leak detection.")
+
           PY
