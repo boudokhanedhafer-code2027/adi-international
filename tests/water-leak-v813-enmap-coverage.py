@@ -61,21 +61,26 @@ def main():
     url = f"{STAC_ROOT}/search"
     features = []
     pages = 0
+    next_request = None
     try:
         while url and pages < 10:
             pages += 1
-            response = session.post(url, json=payload if pages == 1 else None, timeout=60)
-            if pages > 1 and response.status_code in (405, 415):
-                response = session.get(url, timeout=60)
+            if next_request:
+                method = next_request.get("method", "GET").upper()
+                body = next_request.get("body")
+                response = session.request(method, url, json=body if method == "POST" else None, timeout=60)
+            else:
+                response = session.post(url, json=payload, timeout=60)
             response.raise_for_status()
             page = response.json()
             features.extend(page.get("features", []))
             next_link = next((x for x in page.get("links", []) if x.get("rel") == "next"), None)
             if next_link:
                 url = urljoin(url, next_link.get("href", ""))
-                payload = None
+                next_request = next_link
             else:
                 url = None
+                next_request = None
 
         items = []
         for feature in features:
