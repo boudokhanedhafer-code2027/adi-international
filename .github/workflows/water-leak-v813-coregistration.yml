@@ -18,7 +18,7 @@ jobs:
           python-version: "3.11"
       - name: Install image and raster libraries
         run: python -m pip install --disable-pip-version-check requests rasterio opencv-python-headless numpy
-      - name: Measure real image tie-point alignment on Abobo
+      - name: Measure real image tie-point alignment around Tunisia test point
         run: python tests/water-leak-v813-coregistration.py
       - name: Upload co-registration report
         if: always()
