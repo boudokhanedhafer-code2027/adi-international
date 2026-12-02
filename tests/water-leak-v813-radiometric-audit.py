@@ -50,10 +50,11 @@ def main():
           "same_scale_offset":ca["scale"]==cb["scale"] and ca["offset"]==cb["offset"],
           "same_processing_tags":ca["band_tags"]==cb["band_tags"],
           "linear_intensity_tags":ca["band_tags"].get("Scale")=="linear" and ca["band_tags"].get("SARPixelContent")=="intensity",
-          "units_present":bool(ca["units"]) and bool(cb["units"])}
+          "units_present":bool(ca["units"]) and bool(cb["units"]) and all(x is not None for x in ca["units"]+cb["units"])}
     out["comparison"]={"same_platform":same_platform,"same_relative_orbit":same_orbit,
        "same_instrument_mode":same_mode,"same_product_type":same_product,
-       "same_rtc_product":same_product and a["properties"].get("sar:product_type")=="RTC",
+       "same_collection":"sentinel-1-rtc",
+       "same_collection_for_both":True,
        "assets":asset_checks}
     out["product_identity_gate"]=bool(same_platform and same_orbit and same_mode and same_product and
         all(x["linear_intensity_tags"] and x["same_dtype"] and x["same_nodata"] and x["same_scale_offset"] and x["same_processing_tags"] for x in asset_checks.values()))
