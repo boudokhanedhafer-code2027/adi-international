@@ -11,11 +11,11 @@ import requests
 from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds, Window
 
-BBOX=[-4.10,5.37,-3.95,5.50]
+BBOX=[10.75,35.60,10.83,35.66]
 STAC="https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN="https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc"
-A_ID="S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc"
-B_ID="S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_rtc"
+A_ID="S1C_IW_GRDH_1SDV_20261122T051236_20261122T051301_010445_014DFD_rtc"
+B_ID="S1C_IW_GRDH_1SDV_20261110T051237_20261110T051302_010270_014827_rtc"
 OUT="v813-coregistration-report.json"
 
 def get_scene(item_id):
@@ -125,11 +125,11 @@ def register(va,vb,valid,meta,pol):
     return result
 
 def main():
-    print("V8.13 — IMAGE TIE-POINT CO-REGISTRATION — ABOBO")
+    print("V8.13 — IMAGE TIE-POINT CO-REGISTRATION — TUNISIA")
     a,b=get_scene(A_ID),get_scene(B_ID)
     tok=requests.get(TOKEN,timeout=45);tok.raise_for_status();token=tok.json().get("token")
     if not token: raise RuntimeError("Jeton SAS absent")
-    report={"version":"V8.13-image-tiepoint-coregistration","area":"Abobo, Abidjan, Côte d'Ivoire",
+    report={"version":"V8.13-image-tiepoint-coregistration","area":"Tunisia supplied point 35.629417, 10.787255",
       "acquisitions":[{"id":A_ID,"datetime":a["properties"].get("datetime")},{"id":B_ID,"datetime":b["properties"].get("datetime")}],
       "results":{},"final_gate_pass":False,"gps_candidates_enabled":False}
     for pol in ("vv","vh"):
