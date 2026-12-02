@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Audit STAC and COG radiometric product metadata for the selected Abobo RTC pair."""
+"""Audit STAC and COG radiometric product metadata for the selected Tunisia RTC pair."""
 import json, requests, rasterio
 from datetime import datetime, timezone
 STAC="https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN="https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc"
-IDS=["S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
-     "S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_rtc"]
-BBOX=[-4.10,5.37,-3.95,5.50]
+IDS=["S1C_IW_GRDH_1SDV_20261122T051236_20261122T051301_010445_014DFD_rtc",
+     "S1C_IW_GRDH_1SDV_20261110T051237_20261110T051302_010270_014827_rtc"]
+BBOX=[10.75,35.60,10.83,35.66]
 def main():
     q=requests.post(STAC,json={"collections":["sentinel-1-rtc"],"bbox":BBOX,
        "datetime":"2026-11-01T00:00:00Z/2026-12-01T23:59:59Z","limit":100},timeout=90)
     q.raise_for_status()
     byid={x["id"]:x for x in q.json().get("features",[])}
     token=requests.get(TOKEN,timeout=45);token.raise_for_status();sas=token.json()["token"]
-    out={"version":"V8.13-radiometric-metadata-audit","area":"Abobo",
+    out={"version":"V8.13-radiometric-metadata-audit","area":"Tunisia supplied point 35.629417, 10.787255",
          "collection":"sentinel-1-rtc","acquisitions":[],"product_identity_gate":False,
          "cross_date_radiometric_consistency_gate":"NOT_PROVEN","gps_candidates_enabled":False}
     for item_id in IDS:
