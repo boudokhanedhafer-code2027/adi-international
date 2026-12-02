@@ -1,0 +1,29 @@
+name: ADI WATER LEAK FINDER - V8.13 image tie-point co-registration
+on:
+  push:
+    branches: [water-leak-v8.13-ab-pair-validation]
+    paths:
+      - "tests/water-leak-v813-coregistration.py"
+      - ".github/workflows/water-leak-v813-coregistration.yml"
+permissions:
+  contents: read
+jobs:
+  image-coregistration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install image and raster libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio opencv-python-headless numpy
+      - name: Measure real image tie-point alignment on Abobo
+        run: python tests/water-leak-v813-coregistration.py
+      - name: Upload co-registration report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-coregistration
+          path: v813-coregistration-report.json
+          if-no-files-found: warn
