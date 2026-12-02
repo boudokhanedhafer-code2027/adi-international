@@ -11,7 +11,7 @@ import requests
 from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds, Window
 
-BBOX=[10.75,35.60,10.83,35.66]
+BBOX=[10.777,35.626,10.795,35.633]
 STAC="https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN="https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc"
 A_ID="S1C_IW_GRDH_1SDV_20261122T051236_20261122T051301_010445_014DFD_rtc"
