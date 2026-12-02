@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from urllib.parse import urljoin
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 STAC_ROOT = "https://geoservice.dlr.de/eoc/ogc/stac/v1"
 COLLECTION = "ENMAP_HSI_L2A"
@@ -52,6 +54,13 @@ def main():
         "Content-Type": "application/json",
         "User-Agent": "ADI-Water-Leak-Finder-V8.13-coverage-audit/1.0",
     })
+    retry = Retry(
+        total=4, connect=3, read=3, status=3, backoff_factor=1.5,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(["GET", "POST"]),
+        raise_on_status=False,
+    )
+    session.mount("https://", HTTPAdapter(max_retries=retry))
     payload = {
         "collections": [COLLECTION],
         "bbox": BBOX,
@@ -62,6 +71,7 @@ def main():
     features = []
     pages = 0
     next_request = None
+    result_endpoint = url
     try:
         while url and pages < 10:
             pages += 1
@@ -69,10 +79,25 @@ def main():
                 method = next_request.get("method", "GET").upper()
                 body = next_request.get("body")
                 response = session.request(method, url, json=body if method == "POST" else None, timeout=60)
+                response.raise_for_status()
+                page = response.json()
             else:
-                response = session.post(url, json=payload, timeout=60)
-            response.raise_for_status()
-            page = response.json()
+                try:
+                    response = session.post(url, json=payload, timeout=60)
+                    response.raise_for_status()
+                    page = response.json()
+                except requests.RequestException as primary_error:
+                    # OGC API Features fallback if the STAC /search route is unavailable.
+                    fallback_url = f"{STAC_ROOT}/collections/{COLLECTION}/items"
+                    params = {
+                        "bbox": ",".join(str(x) for x in BBOX),
+                        "datetime": f"{START}/{END}",
+                        "limit": 100,
+                    }
+                    response = session.get(fallback_url, params=params, timeout=60)
+                    response.raise_for_status()
+                    page = response.json()
+                    result_endpoint = fallback_url
             features.extend(page.get("features", []))
             next_link = next((x for x in page.get("links", []) if x.get("rel") == "next"), None)
             if next_link:
@@ -102,7 +127,7 @@ def main():
         result = {
             "project": "ADI WATER LEAK FINDER",
             "module": "V8.13 hyperspectral catalogue coverage",
-            "source": STAC_ROOT,
+            "source": result_endpoint,
             "collection": COLLECTION,
             "aoi_bbox_wgs84": BBOX,
             "aoi_note": "Approximate Abobo regional search envelope; not a cadastral boundary.",
