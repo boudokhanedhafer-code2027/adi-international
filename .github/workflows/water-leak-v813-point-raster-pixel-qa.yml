@@ -6,6 +6,7 @@ on:
       - water-leak-v8.13-ab-pair-validation
     paths:
       - "tests/water-leak-v813-point-raster-pixel-qa.py"
+      - "tests/water-leak-v813-point-derived-index-qa.py"
       - ".github/workflows/water-leak-v813-point-raster-pixel-qa.yml"
 permissions:
   contents: read
@@ -22,14 +23,18 @@ jobs:
         run: python -m pip install --disable-pip-version-check numpy rasterio pystac-client planetary-computer
       - name: Read small real raster windows around supplied point
         run: python tests/water-leak-v813-point-raster-pixel-qa.py | tee point-raster-pixel-qa.log
-      - name: Preserve pixel QA report
+      - name: Calculate conservative derived-index QA
+        run: python tests/water-leak-v813-point-derived-index-qa.py | tee point-derived-index-qa.log
+      - name: Preserve pixel and derived QA reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: adi-water-leak-v813-point-raster-pixel-qa
           path: |
             v813-point-raster-pixel-qa-35629417-10787255.json
+            v813-point-derived-index-qa-35629417-10787255.json
             point-raster-pixel-qa.log
+            point-derived-index-qa.log
           if-no-files-found: warn
           retention-days: 90
       - name: Add result to workflow summary
@@ -37,18 +42,23 @@ jobs:
         run: |
           if [ -f v813-point-raster-pixel-qa-35629417-10787255.json ]; then
             python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
+          import json, os
           d=json.load(open("v813-point-raster-pixel-qa-35629417-10787255.json",encoding="utf-8"))
           print("# V8.13 actual raster pixel QA")
           print()
           print("**Overall:**",d.get("overall_status"))
-          print()
           for c in d.get("collections",[]):
               print("- **{}:** {}".format(c.get("collection"),c.get("status")))
-              if c.get("error"): print("  - Error:",c["error"])
-              if c.get("item_id"): print("  - Item:",c["item_id"])
+          if os.path.exists("v813-point-derived-index-qa-35629417-10787255.json"):
+              q=json.load(open("v813-point-derived-index-qa-35629417-10787255.json",encoding="utf-8"))
+              print()
+              print("## Derived index QA")
+              print("**Status:**",q.get("status"))
+              print("**NDVI stats:**",q.get("sentinel2",{}).get("ndvi",{}).get("stats"))
+              print("**SCL classes:**",q.get("sentinel2",{}).get("scl_20m_class_counts"))
+              print("**S1 descriptive deltas:**",q.get("sentinel1",{}).get("bands"))
           print()
-          print("Small pixel windows only; no leak inference or candidate GPS.")
+          print("Descriptive indices only; no leak inference or candidate GPS.")
           PY
           else
             echo "No report file; inspect workflow log." >> "$GITHUB_STEP_SUMMARY"
