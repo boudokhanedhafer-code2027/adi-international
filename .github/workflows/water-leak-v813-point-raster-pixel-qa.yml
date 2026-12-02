@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.13 Actual Raster Pixel QA
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-point-raster-pixel-qa.py"
+      - ".github/workflows/water-leak-v813-point-raster-pixel-qa.yml"
+permissions:
+  contents: read
+jobs:
+  raster-pixel-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout V8.13 working branch only
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v8.13-ab-pair-validation
+      - name: Install read-only raster tools
+        run: python -m pip install --disable-pip-version-check numpy rasterio pystac-client planetary-computer
+      - name: Read small real raster windows around supplied point
+        run: python tests/water-leak-v813-point-raster-pixel-qa.py | tee point-raster-pixel-qa.log
+      - name: Preserve pixel QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-point-raster-pixel-qa
+          path: |
+            v813-point-raster-pixel-qa-35629417-10787255.json
+            point-raster-pixel-qa.log
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Add result to workflow summary
+        if: always()
+        run: |
+          if [ -f v813-point-raster-pixel-qa-35629417-10787255.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d=json.load(open("v813-point-raster-pixel-qa-35629417-10787255.json",encoding="utf-8"))
+          print("# V8.13 actual raster pixel QA")
+          print()
+          print("**Overall:**",d.get("overall_status"))
+          print()
+          for c in d.get("collections",[]):
+              print("- **{}:** {}".format(c.get("collection"),c.get("status")))
+              if c.get("error"): print("  - Error:",c["error"])
+              if c.get("item_id"): print("  - Item:",c["item_id"])
+          print()
+          print("Small pixel windows only; no leak inference or candidate GPS.")
+          PY
+          else
+            echo "No report file; inspect workflow log." >> "$GITHUB_STEP_SUMMARY"
+          fi
