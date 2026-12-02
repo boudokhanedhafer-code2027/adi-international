@@ -60,7 +60,6 @@ def read_pair(a,b,token,pol):
             va=np.asarray(arr_a.filled(np.nan),dtype=np.float32)
             vb=np.asarray(arr_b.filled(np.nan),dtype=np.float32)
             valid=np.isfinite(va)&np.isfinite(vb)&(va>=0)&(vb>=0)
-            if valid.mean()<0.95: raise RuntimeError(pol+": moins de 95% de pixels valides")
             return va,vb,valid,{"crs":str(da.crs),"native_pixel_shift_B_to_A":[cs,rs],
                 "window_native_pixels":[width,height],"analysis_pixels":[ow,oh],
                 "downsample_factor":round(width/ow,5),"valid_fraction":round(float(valid.mean()),6),
@@ -79,6 +78,11 @@ def to_u8(arr,valid):
     return cv2.createCLAHE(clipLimit=2.0,tileGridSize=(8,8)).apply(u)
 
 def register(va,vb,valid,meta,pol):
+    if meta["valid_fraction"] < 0.95:
+        return {"polarization":pol,"status":"BLOCKED","gate_pass":False,
+                "reason":"moins de 95% de pixels communs valides",
+                "valid_fraction":meta["valid_fraction"],
+                "interpretation":"Insufficient common valid raster coverage; no feature matching performed."}
     ia,ib=to_u8(va,valid),to_u8(vb,valid)
     # Suppress broad radiometric gradients; features should represent spatial structure.
     ia=cv2.GaussianBlur(ia,(3,3),0.7)
