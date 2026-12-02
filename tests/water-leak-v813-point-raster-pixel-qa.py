@@ -85,11 +85,11 @@ def main():
         for it in items:
             p = it.properties
             pol = p.get("sar:polarizations") or []
-            key = (p.get("sat:relative_orbit"), p.get("sar:instrument_mode"), tuple(pol))
+            key = (p.get("platform"), p.get("sat:relative_orbit"), p.get("sar:instrument_mode"), tuple(pol))
             groups.setdefault(key, []).append(it)
         pair = next(((k, g[:2]) for k, g in groups.items() if len(g) >= 2), None)
         if not pair:
-            raise RuntimeError("No two-date descending relative-orbit pair found")
+            raise RuntimeError("No two-date descending relative-orbit pair from the same platform found")
         key, group = pair
         rows = []
         for it in group:
@@ -104,8 +104,8 @@ def main():
                          "bands": bands})
         report["collections"].append({"collection": "sentinel-1-rtc",
             "status": "PIXEL_WINDOWS_READ",
-            "pair_key": {"relative_orbit": key[0], "instrument_mode": key[1],
-                         "polarizations": list(key[2])},
+            "pair_key": {"platform": key[0], "relative_orbit": key[1], "instrument_mode": key[2],
+                         "polarizations": list(key[3])},
             "acquisitions": rows})
     except Exception as e:
         report["collections"].append({"collection": "sentinel-1-rtc",
