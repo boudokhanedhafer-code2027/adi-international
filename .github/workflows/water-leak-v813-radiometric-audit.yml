@@ -1,0 +1,29 @@
+name: ADI WATER LEAK FINDER - V8.13 radiometric metadata audit
+on:
+  push:
+    branches: [water-leak-v8.13-ab-pair-validation]
+    paths:
+      - "tests/water-leak-v813-radiometric-audit.py"
+      - ".github/workflows/water-leak-v813-radiometric-audit.yml"
+permissions:
+  contents: read
+jobs:
+  radiometric-metadata-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster metadata tools
+        run: python -m pip install --disable-pip-version-check requests rasterio
+      - name: Audit real RTC STAC and COG metadata
+        run: python tests/water-leak-v813-radiometric-audit.py
+      - name: Upload radiometric audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-radiometric-audit
+          path: v813-radiometric-audit.json
+          if-no-files-found: warn
