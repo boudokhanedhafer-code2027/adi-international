@@ -85,41 +85,87 @@ def to_u8(arr,valid):
     return cv2.createCLAHE(clipLimit=2.0,tileGridSize=(8,8)).apply(u)
 
 def register(va,vb,valid,coverage,pol):
+    """Compare independent feature detectors; never alter or export georeferenced rasters."""
     ia,ib=to_u8(va,valid),to_u8(vb,valid)
     ia=cv2.GaussianBlur(ia,(3,3),0.7); ib=cv2.GaussianBlur(ib,(3,3),0.7)
-    orb=cv2.ORB_create(nfeatures=12000,scaleFactor=1.2,nlevels=8,edgeThreshold=19,fastThreshold=10)
-    ka,da=orb.detectAndCompute(ia,valid.astype(np.uint8)*255)
-    kb,db=orb.detectAndCompute(ib,valid.astype(np.uint8)*255)
-    result={"polarization":pol,"coverage":coverage,"keypoints_A":len(ka),"keypoints_B":len(kb),
-            "method":"ORB + Hamming KNN ratio + affinePartial2D RANSAC"}
-    if da is None or db is None:
-        result.update(status="BLOCKED",reason="descriptors absent",gate_pass=False); return result
-    pairs=cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da,db,k=2)
-    good=[m for pair in pairs if len(pair)==2 for m,n in [pair] if m.distance<0.75*n.distance]
-    result["ratio_test_matches"]=len(good)
-    if len(good)<12:
-        result.update(status="BLOCKED",reason="fewer than 12 reliable matches",gate_pass=False); return result
-    src=np.float32([ka[m.queryIdx].pt for m in good]).reshape(-1,1,2)
-    dst=np.float32([kb[m.trainIdx].pt for m in good]).reshape(-1,1,2)
-    M,inliers=cv2.estimateAffinePartial2D(src,dst,method=cv2.RANSAC,ransacReprojThreshold=2.0,
-        maxIters=10000,confidence=0.999,refineIters=20)
-    if M is None or inliers is None:
-        result.update(status="BLOCKED",reason="RANSAC estimation failed",gate_pass=False); return result
-    mask=inliers.ravel().astype(bool); pred=cv2.transform(src,M).reshape(-1,2)
-    actual=dst.reshape(-1,2); residual=np.linalg.norm(pred-actual,axis=1)[mask]
-    h,w=ia.shape; pts=src.reshape(-1,2)[mask]
-    cells=set((min(3,int(y/(h/4))),min(3,int(x/(w/4)))) for x,y in pts)
-    rmse=float(np.sqrt(np.mean(residual**2))) if len(residual) else None
-    count=int(mask.sum()); ratio=count/len(good)
-    passed=bool(count>=30 and ratio>=0.25 and rmse is not None and rmse<=0.5 and len(cells)>=8)
-    result.update(status="MEASURED",inliers=count,inlier_ratio=round(ratio,5),
-        rmse_pixels=round(rmse,5) if rmse is not None else None,
-        median_residual_pixels=round(float(np.median(residual)),5) if len(residual) else None,
-        residual_translation_pixels_B_to_A=[round(float(M[0,2]),5),round(float(M[1,2]),5)],
-        rotation_degrees=round(math.degrees(math.atan2(M[1,0],M[0,0])),5),
-        spatial_grid_4x4_cells_with_inliers=len(cells),gate_pass=passed,
-        interpretation="Image tie-point diagnostic only; not evidence of a leak.")
-    return result
+    mask=valid.astype(np.uint8)*255
+    h,w=ia.shape
+    methods=[]
+    detectors=[]
+    if hasattr(cv2,"SIFT_create"):
+        detectors.append(("SIFT",cv2.SIFT_create(nfeatures=12000,contrastThreshold=0.015,edgeThreshold=10),
+                          cv2.NORM_L2,0.72))
+    detectors.extend([
+        ("AKAZE",cv2.AKAZE_create(),cv2.NORM_HAMMING,0.80),
+        ("ORB",cv2.ORB_create(nfeatures=16000,scaleFactor=1.2,nlevels=8,
+                              edgeThreshold=15,fastThreshold=7),cv2.NORM_HAMMING,0.80)
+    ])
+    for name,detector,norm,ratio_limit in detectors:
+        ka,da=detector.detectAndCompute(ia,mask)
+        kb,db=detector.detectAndCompute(ib,mask)
+        row={"method":name,"keypoints_A":len(ka),"keypoints_B":len(kb)}
+        if da is None or db is None:
+            row.update(status="BLOCKED",reason="descriptors absent",gate_pass=False)
+            methods.append(row); continue
+        matches=cv2.BFMatcher(norm).knnMatch(da,db,k=2)
+        good=[m for pair in matches if len(pair)==2 for m,n in [pair] if m.distance<ratio_limit*n.distance]
+        row["ratio_test_matches"]=len(good)
+        if len(good)<12:
+            row.update(status="BLOCKED",reason="fewer than 12 ratio-test matches",gate_pass=False)
+            methods.append(row); continue
+        src=np.float32([ka[m.queryIdx].pt for m in good]).reshape(-1,1,2)
+        dst=np.float32([kb[m.trainIdx].pt for m in good]).reshape(-1,1,2)
+        M,inliers=cv2.estimateAffinePartial2D(src,dst,method=cv2.RANSAC,
+            ransacReprojThreshold=1.5,maxIters=20000,confidence=0.999,refineIters=50)
+        if M is None or inliers is None:
+            row.update(status="BLOCKED",reason="RANSAC estimation failed",gate_pass=False)
+            methods.append(row); continue
+        chosen=inliers.ravel().astype(bool)
+        pred=cv2.transform(src,M).reshape(-1,2); actual=dst.reshape(-1,2)
+        residual=np.linalg.norm(pred-actual,axis=1)[chosen]
+        pts=src.reshape(-1,2)[chosen]
+        cells=set((min(3,int(y/(h/4))),min(3,int(x/(w/4)))) for x,y in pts)
+        count=int(chosen.sum()); inlier_ratio=count/len(good)
+        rmse=float(np.sqrt(np.mean(residual**2))) if len(residual) else None
+        passed=bool(count>=30 and inlier_ratio>=0.25 and rmse is not None and
+                    rmse<=0.5 and len(cells)>=8)
+        row.update(status="MEASURED",inliers=count,inlier_ratio=round(inlier_ratio,5),
+            rmse_pixels=round(rmse,5) if rmse is not None else None,
+            median_residual_pixels=round(float(np.median(residual)),5) if len(residual) else None,
+            translation_pixels_B_to_A=[round(float(M[0,2]),5),round(float(M[1,2]),5)],
+            rotation_degrees=round(math.degrees(math.atan2(M[1,0],M[0,0])),5),
+            spatial_grid_4x4_cells_with_inliers=len(cells),gate_pass=passed)
+        methods.append(row)
+    # ECC and phase correlation are independent corroborative diagnostics only;
+    # they can never promote a pair through the geometric tie-point gate.
+    ecc={}
+    try:
+        a=ia.astype(np.float32)/255.0; b=ib.astype(np.float32)/255.0
+        warp=np.eye(2,3,dtype=np.float32)
+        criteria=(cv2.TERM_CRITERIA_EPS|cv2.TERM_CRITERIA_COUNT,300,1e-7)
+        score,warp=cv2.findTransformECC(a,b,warp,cv2.MOTION_AFFINE,criteria,mask,5)
+        ecc={"correlation":round(float(score),6),"warp_matrix":warp.tolist(),
+             "status":"MEASURED","corroborative_only":True}
+    except cv2.error as exc:
+        ecc={"status":"BLOCKED","reason":str(exc).splitlines()[0],"corroborative_only":True}
+    phase={}
+    try:
+        gx1=cv2.Sobel(ia,cv2.CV_32F,1,0,ksize=3); gy1=cv2.Sobel(ia,cv2.CV_32F,0,1,ksize=3)
+        gx2=cv2.Sobel(ib,cv2.CV_32F,1,0,ksize=3); gy2=cv2.Sobel(ib,cv2.CV_32F,0,1,ksize=3)
+        g1=cv2.magnitude(gx1,gy1); g2=cv2.magnitude(gx2,gy2)
+        shift,response=cv2.phaseCorrelate(g1,g2)
+        phase={"shift_pixels": [round(float(shift[0]),5),round(float(shift[1]),5)],
+               "response":round(float(response),6),"status":"MEASURED","corroborative_only":True}
+    except cv2.error as exc:
+        phase={"status":"BLOCKED","reason":str(exc).splitlines()[0],"corroborative_only":True}
+    measured=[x for x in methods if x.get("status")=="MEASURED"]
+    passing=[x for x in measured if x.get("gate_pass")]
+    return {"polarization":pol,"coverage":coverage,
+        "method":"SIFT/AKAZE/ORB feature comparison + RANSAC; ECC and phase-correlation corroboration",
+        "methods":methods,"ecc":ecc,"phase_correlation":phase,
+        "gate_pass":bool(passing),
+        "best_method":max(passing or measured,key=lambda x:(x.get("inliers",0),-x.get("rmse_pixels",999)))["method"] if (passing or measured) else None,
+        "interpretation":"Feature matching is a geometric diagnostic only. ECC and phase correlation are corroborative and cannot independently pass the gate."}
 
 def main():
     print("V8.13 Tunisia alternate pair search:",START,"to",END,"minimum common pixels",MIN_COMMON)
@@ -165,15 +211,26 @@ def main():
             score=min((row.get("polarizations",{}).get(p,{}).get("valid_fraction",0) for p in ("vv","vh")))
             if best is None or score>best[0]: best=(score,row)
             if row["pair_coverage_pass"]:
-                selected=(a,b,arrays,row); break
+                row["registration"]={}
+                for pol,(va,vb,valid,cov) in arrays.items():
+                    row["registration"][pol]=register(va,vb,valid,cov,pol)
+                row["final_coregistration_gate_pass"]=all(
+                    row["registration"][p].get("gate_pass") is True for p in ("vv","vh"))
+                score=(int(row["final_coregistration_gate_pass"]),
+                       sum(max((m.get("inliers",0) for m in row["registration"][p]["methods"]),default=0)
+                           for p in ("vv","vh")))
+                if selected is None or score>selected[4]:
+                    selected=(a,b,arrays,row,score)
         if selected:
-            a,b,arrays,row=selected
+            a,b,arrays,row,_score=selected
             report["selected_pair"]={"A":{"id":a["id"],"datetime":a["datetime"]},
                 "B":{"id":b["id"],"datetime":b["datetime"]}}
             report["coverage_gate_pass"]=True
-            for pol,(va,vb,valid,cov) in arrays.items():
-                report["results"][pol]=register(va,vb,valid,cov,pol)
-            report["final_coregistration_gate_pass"]=all(x.get("gate_pass") is True for x in report["results"].values())
+            report["results"]=row["registration"]
+            report["coverage_passing_pairs"]=[
+                {"A":x["A"],"B":x["B"],"registration":x.get("registration",{}),
+                 "final_coregistration_gate_pass":x.get("final_coregistration_gate_pass",False)}
+                for x in report["tested_pairs"] if x.get("pair_coverage_pass")]
             report["decision"]="COVERAGE_AND_COREGISTRATION_DIAGNOSTIC_PASSED" if report["final_coregistration_gate_pass"] else "COVERAGE_PASSED_COREGISTRATION_BLOCKED"
         else:
             report["best_pair_by_minimum_polarization_coverage"]=best[1] if best else None
