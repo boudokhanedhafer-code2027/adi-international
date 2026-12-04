@@ -4,6 +4,7 @@ import json
 import math
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -18,6 +19,52 @@ TOKEN = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc
 def fail(message):
     print("BLOCKED:", message)
     sys.exit(2)
+
+def get_sas_token(max_attempts=5):
+    """Retry transient Microsoft Planetary Computer token failures, then fail clearly."""
+    last_error = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = requests.get(TOKEN, timeout=45)
+            if response.status_code in (429, 502, 503, 504):
+                retry_after = response.headers.get("Retry-After")
+                delay = min(30, int(retry_after)) if retry_after and retry_after.isdigit() else min(30, 2 ** attempt)
+                last_error = RuntimeError(f"HTTP {response.status_code} from SAS token endpoint")
+                if attempt < max_attempts:
+                    print(f"SAS token transient HTTP {response.status_code}; retry {attempt}/{max_attempts-1} in {delay}s")
+                    time.sleep(delay)
+                    continue
+            response.raise_for_status()
+            token = response.json().get("token")
+            if not token:
+                raise RuntimeError("jeton SAS absent dans la réponse")
+            print(f"SAS token obtained on attempt {attempt}/{max_attempts}")
+            return token
+        except (requests.RequestException, ValueError, RuntimeError) as exc:
+            last_error = exc
+            if attempt < max_attempts:
+                delay = min(30, 2 ** attempt)
+                print(f"SAS token request failed ({exc}); retry {attempt}/{max_attempts-1} in {delay}s")
+                time.sleep(delay)
+    raise RuntimeError(f"jeton SAS indisponible après {max_attempts} tentatives: {last_error}")
+
+def write_blocked_report(pair, reason, reports=None):
+    result = {
+        "version": "V8.13-common-pixel-validation",
+        "area": "Abobo, Abidjan, Côte d'Ivoire",
+        "period": {"start": START, "end": END},
+        "pair": ([{"id": x["id"], "datetime": x["datetime"]} for x in pair] if pair else []),
+        "raster_metadata": reports or {},
+        "common_pixel_validation": {},
+        "status": "BLOCKED",
+        "blocker": str(reason),
+        "quantitative_comparison_enabled": False,
+        "gps_candidates_enabled": False,
+        "reason": "Preflight interrompu avant validation complète; aucune preuve de fuite et aucun candidat GPS.",
+    }
+    with open("v813-preflight.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    print("BLOCKED REPORT: v813-preflight.json")
 
 def get_meta(item):
     p = item.get("properties", {})
@@ -168,12 +215,12 @@ def main():
     a, b = pairs[0]
     print("PAIR A:", json.dumps({k:v for k,v in a.items() if k not in ("vv","vh")}, ensure_ascii=False))
     print("PAIR B:", json.dumps({k:v for k,v in b.items() if k not in ("vv","vh")}, ensure_ascii=False))
-    token_response = requests.get(TOKEN, timeout=45)
-    token_response.raise_for_status()
-    token = token_response.json().get("token")
-    if not token:
-        fail("jeton SAS absent")
     reports = {}
+    try:
+        token = get_sas_token(max_attempts=5)
+    except Exception as exc:
+        write_blocked_report((a, b), f"Accès aux rasters impossible: {exc}", reports)
+        fail(f"Accès aux rasters impossible: {exc}")
     for pol in ("vv", "vh"):
         if not a.get(pol) or not b.get(pol):
             print("POLARISATION", pol.upper(), "BLOCKED: asset absent dans A ou B")
