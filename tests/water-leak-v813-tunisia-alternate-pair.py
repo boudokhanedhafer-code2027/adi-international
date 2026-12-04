@@ -134,6 +134,33 @@ def register(va,vb,valid,coverage,pol):
         rmse=float(np.sqrt(np.mean(residual**2))) if len(residual) else None
         passed=bool(count>=30 and inlier_ratio>=0.25 and rmse is not None and
                     rmse<=0.5 and len(cells)>=8)
+        # Diagnostic-only sensitivity study: tighter RANSAC consensus thresholds.
+        # The baseline gate above is unchanged; these runs cannot promote GPS candidates.
+        sensitivity=[]
+        for threshold in (1.0,0.75,0.6):
+            Mt,it=cv2.estimateAffinePartial2D(src,dst,method=cv2.RANSAC,
+                ransacReprojThreshold=threshold,maxIters=20000,confidence=0.999,refineIters=50)
+            if Mt is None or it is None:
+                sensitivity.append({"ransac_threshold_pixels":threshold,"status":"BLOCKED"})
+                continue
+            keep=it.ravel().astype(bool)
+            pred_t=cv2.transform(src,Mt).reshape(-1,2)
+            res_t=np.linalg.norm(pred_t-actual,axis=1)[keep]
+            pts_t=src.reshape(-1,2)[keep]
+            cells_t=set((min(3,int(y/(h/4))),min(3,int(x/(w/4)))) for x,y in pts_t)
+            n_t=int(keep.sum()); ratio_t=n_t/len(good)
+            rmse_t=float(np.sqrt(np.mean(res_t**2))) if len(res_t) else None
+            strict_pass=bool(n_t>=30 and ratio_t>=0.25 and rmse_t is not None and
+                             rmse_t<=0.5 and len(cells_t)>=8)
+            sensitivity.append({"ransac_threshold_pixels":threshold,"status":"MEASURED",
+                "inliers":n_t,"inlier_ratio":round(ratio_t,5),
+                "rmse_pixels":round(rmse_t,5) if rmse_t is not None else None,
+                "median_residual_pixels":round(float(np.median(res_t)),5) if len(res_t) else None,
+                "p90_residual_pixels":round(float(np.percentile(res_t,90)),5) if len(res_t) else None,
+                "p95_residual_pixels":round(float(np.percentile(res_t,95)),5) if len(res_t) else None,
+                "max_residual_pixels":round(float(np.max(res_t)),5) if len(res_t) else None,
+                "spatial_grid_4x4_cells_with_inliers":len(cells_t),
+                "strict_sensitivity_gate_pass":strict_pass})
         row.update(status="MEASURED",inliers=count,inlier_ratio=round(inlier_ratio,5),
             rmse_pixels=round(rmse,5) if rmse is not None else None,
             median_residual_pixels=round(float(np.median(residual)),5) if len(residual) else None,
