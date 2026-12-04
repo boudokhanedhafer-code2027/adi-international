@@ -12,7 +12,7 @@ import requests
 from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds, Window
 
-BBOX = [10.777, 35.626, 10.795, 35.633]
+BBOX = [10.755, 35.602, 10.820, 35.657]  # Expanded context for tie-point geometry; target point remains 35.629417, 10.787255
 START = os.getenv("START", "2026-09-01T00:00:00Z")
 END = os.getenv("END", "2026-12-04T23:59:59Z")
 MIN_DAYS = int(os.getenv("MIN_DAYS", "5"))
@@ -189,8 +189,8 @@ def main():
                     pairs.append((a,b))
     pairs.sort(key=lambda p:max(p[0]["datetime"],p[1]["datetime"]),reverse=True)
     pairs=pairs[:MAX_PAIRS]
-    report={"version":"V8.13-Tunisia-alternate-pair-coverage","area":"Tunisia supplied point 35.629417, 10.787255",
-        "bbox_epsg4326":BBOX,"period":{"start":START,"end":END},"minimum_common_valid_fraction":MIN_COMMON,
+    report={"version":"V8.13-Tunisia-expanded-context-registration","area":"Tunisia supplied point 35.629417, 10.787255",
+        "bbox_epsg4326":BBOX,"registration_context":"Expanded surrounding context for geometric tie points; target remains 35.629417, 10.787255 and any later local review must be a separate 40 m crop.","period":{"start":START,"end":END},"minimum_common_valid_fraction":MIN_COMMON,
         "stac_scene_count":len(items),"compatible_pairs_tested":0,"tested_pairs":[],
         "selected_pair":None,"results":{},"coverage_gate_pass":False,"final_coregistration_gate_pass":False,
         "gps_candidates_enabled":False}
