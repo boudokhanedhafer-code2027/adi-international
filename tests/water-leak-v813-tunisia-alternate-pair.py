@@ -17,6 +17,8 @@ START = os.getenv("START", "2026-09-01T00:00:00Z")
 END = os.getenv("END", "2026-12-04T23:59:59Z")
 MIN_DAYS = int(os.getenv("MIN_DAYS", "5"))
 MIN_COMMON = float(os.getenv("MIN_COMMON", "0.95"))
+if not math.isfinite(MIN_COMMON) or MIN_COMMON < 0.95 or MIN_COMMON > 1.0:
+    raise ValueError("MIN_COMMON must remain between 0.95 and 1.00; the 95% quality gate cannot be lowered.")
 MAX_PAIRS = int(os.getenv("MAX_PAIRS", "30"))
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc"
