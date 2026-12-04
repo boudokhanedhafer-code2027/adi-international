@@ -38,9 +38,9 @@ jobs:
         run: python -m pip install --disable-pip-version-check requests rasterio opencv-python-headless numpy
       - name: Search alternate compatible pairs and enforce 95 percent common pixels
         env:
-          START: \${{ inputs.start || '2026-09-01T00:00:00Z' }}
-          END: \${{ inputs.end || '2026-12-04T23:59:59Z' }}
-          MIN_COMMON: \${{ inputs.minimum_common_fraction || '0.95' }}
+          START: ${{ inputs.start || '2026-09-01T00:00:00Z' }}
+          END: ${{ inputs.end || '2026-12-04T23:59:59Z' }}
+          MIN_COMMON: ${{ inputs.minimum_common_fraction || '0.95' }}
           MAX_PAIRS: "30"
         run: python tests/water-leak-v813-tunisia-alternate-pair.py
       - name: Upload Tunisia diagnostic report
