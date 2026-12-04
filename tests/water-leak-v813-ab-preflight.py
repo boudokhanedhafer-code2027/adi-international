@@ -87,10 +87,12 @@ def validate_common_ab_pixels(a, b, token, reports):
                 cs, rs = int(round(shift[0])), int(round(shift[1]))
                 projected = transform_bounds("EPSG:4326", da.crs, *BBOX, densify_pts=21)
                 w = from_bounds(*projected, transform=da.transform)
-                col0 = max(6, 0, int(math.floor(w.col_off)))
-                row0 = max(0, int(math.floor(w.row_off)))
-                col1 = min(da.width, 6 + db.width, int(math.ceil(w.col_off + w.width)))
-                row1 = min(da.height, int(math.ceil(w.row_off + w.height)))
+                # Intersect the Abobo window with the true A/B raster overlap.
+                # cs/rs are the measured B-to-A integer pixel offsets; never use a fixed shift.
+                col0 = max(0, cs, int(math.floor(w.col_off)))
+                row0 = max(0, rs, int(math.floor(w.row_off)))
+                col1 = min(da.width, cs + db.width, int(math.ceil(w.col_off + w.width)))
+                row1 = min(da.height, rs + db.height, int(math.ceil(w.row_off + w.height)))
                 width, height = col1-col0, row1-row0
                 if width <= 0 or height <= 0:
                     validation[pol] = {"status": "BLOCKED", "reason": "Abobo bbox has no raster overlap"}
