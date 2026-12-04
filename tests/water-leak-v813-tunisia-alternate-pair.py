@@ -161,6 +161,7 @@ def register(va,vb,valid,coverage,pol):
                 "max_residual_pixels":round(float(np.max(res_t)),5) if len(res_t) else None,
                 "spatial_grid_4x4_cells_with_inliers":len(cells_t),
                 "strict_sensitivity_gate_pass":strict_pass})
+        row.update(ransac_sensitivity=sensitivity)
         row.update(status="MEASURED",inliers=count,inlier_ratio=round(inlier_ratio,5),
             rmse_pixels=round(rmse,5) if rmse is not None else None,
             median_residual_pixels=round(float(np.median(residual)),5) if len(residual) else None,
