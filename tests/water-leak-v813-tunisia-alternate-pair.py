@@ -161,6 +161,47 @@ def register(va,vb,valid,coverage,pol):
                 "max_residual_pixels":round(float(np.max(res_t)),5) if len(res_t) else None,
                 "spatial_grid_4x4_cells_with_inliers":len(cells_t),
                 "strict_sensitivity_gate_pass":strict_pass})
+        # Independent spatial holdout: train on one checkerboard of 4x4 cells,
+        # score on the complementary cells; repeat with the roles reversed.
+        # Validation residuals include ALL held-out ratio-test matches, not only
+        # RANSAC inliers, so the score cannot be improved by evaluating training points.
+        holdout_folds=[]
+        src_xy=src.reshape(-1,2); dst_xy=dst.reshape(-1,2)
+        cell_x=np.minimum(3,(src_xy[:,0]/(w/4)).astype(int))
+        cell_y=np.minimum(3,(src_xy[:,1]/(h/4)).astype(int))
+        parity=(cell_x+cell_y)%2
+        for fold in (0,1):
+            train=parity==fold; test=~train
+            fold_row={"training_matches":int(train.sum()),"validation_matches":int(test.sum())}
+            if int(train.sum())<12 or int(test.sum())<30:
+                fold_row.update(status="BLOCKED",reason="insufficient spatially held-out matches",gate_pass=False)
+                holdout_folds.append(fold_row); continue
+            cv2.setRNGSeed(8130+fold)
+            Mh,ih=cv2.estimateAffinePartial2D(src[train],dst[train],method=cv2.RANSAC,
+                ransacReprojThreshold=0.75,maxIters=20000,confidence=0.999,refineIters=50)
+            if Mh is None:
+                fold_row.update(status="BLOCKED",reason="holdout training transform failed",gate_pass=False)
+                holdout_folds.append(fold_row); continue
+            pred_h=cv2.transform(src[test],Mh).reshape(-1,2)
+            actual_h=dst_xy[test]
+            residual_h=np.linalg.norm(pred_h-actual_h,axis=1)
+            inlier_h=residual_h<=0.5
+            val_ratio=float(inlier_h.mean())
+            val_rmse=float(np.sqrt(np.mean(residual_h**2)))
+            val_cells=set((int(y),int(x)) for x,y in zip(cell_x[test][inlier_h],cell_y[test][inlier_h]))
+            holdout_pass=bool(int(test.sum())>=30 and val_ratio>=0.25 and
+                val_rmse<=0.5 and len(val_cells)>=4)
+            fold_row.update(status="MEASURED",validation_inliers=int(inlier_h.sum()),
+                validation_inlier_ratio=round(val_ratio,5),
+                validation_rmse_all_matches_pixels=round(val_rmse,5),
+                validation_p95_all_matches_pixels=round(float(np.percentile(residual_h,95)),5),
+                validation_spatial_cells_with_inliers=len(val_cells),gate_pass=holdout_pass)
+            holdout_folds.append(fold_row)
+        row["spatial_holdout_validation"]={
+            "method":"two-fold 4x4 checkerboard spatial holdout; fit and score on disjoint cells",
+            "ransac_threshold_pixels":0.75,"folds":holdout_folds,
+            "gate_pass":bool(len(holdout_folds)==2 and all(x.get("gate_pass") is True for x in holdout_folds)),
+            "note":"Validation RMSE includes every held-out ratio-test match, including mismatches; this is an independent generalization check, not a leak detector."}
         row.update(ransac_sensitivity=sensitivity)
         row.update(status="MEASURED",inliers=count,inlier_ratio=round(inlier_ratio,5),
             rmse_pixels=round(rmse,5) if rmse is not None else None,
