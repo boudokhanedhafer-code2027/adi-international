@@ -1,0 +1,52 @@
+name: ADI WATER LEAK FINDER - V8.13 Tunisia alternate Sentinel-1 pair diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Début UTC (YYYY-MM-DDTHH:MM:SSZ)"
+        required: false
+        default: "2026-09-01T00:00:00Z"
+      end:
+        description: "Fin UTC (YYYY-MM-DDTHH:MM:SSZ)"
+        required: false
+        default: "2026-12-04T23:59:59Z"
+      minimum_common_fraction:
+        description: "Seuil minimum de pixels communs (ne pas réduire sous 0.95)"
+        required: false
+        default: "0.95"
+  push:
+    branches:
+      - water-leak-v813-diagnostics-manual
+    paths:
+      - ".github/workflows/water-leak-v813-tunisia-alternate-pair.yml"
+      - "tests/water-leak-v813-tunisia-alternate-pair.py"
+
+permissions:
+  contents: read
+
+jobs:
+  alternate-pair-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster and image QA libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio opencv-python-headless numpy
+      - name: Search alternate compatible pairs and enforce 95 percent common pixels
+        env:
+          START: \${{ inputs.start || '2026-09-01T00:00:00Z' }}
+          END: \${{ inputs.end || '2026-12-04T23:59:59Z' }}
+          MIN_COMMON: \${{ inputs.minimum_common_fraction || '0.95' }}
+          MAX_PAIRS: "30"
+        run: python tests/water-leak-v813-tunisia-alternate-pair.py
+      - name: Upload Tunisia diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-tunisia-alternate-pair
+          path: v813-tunisia-alternate-pair-report.json
+          if-no-files-found: warn
