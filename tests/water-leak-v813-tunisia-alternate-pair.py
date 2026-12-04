@@ -92,14 +92,19 @@ def register(va,vb,valid,coverage,pol):
     h,w=ia.shape
     methods=[]
     detectors=[]
-    if hasattr(cv2,"SIFT_create"):
-        detectors.append(("SIFT",cv2.SIFT_create(nfeatures=12000,contrastThreshold=0.015,edgeThreshold=10),
+    sift_factory=getattr(cv2,"SIFT_create",None)
+    if callable(sift_factory):
+        detectors.append(("SIFT",sift_factory(nfeatures=12000,contrastThreshold=0.015,edgeThreshold=10),
                           cv2.NORM_L2,0.72))
-    detectors.extend([
-        ("AKAZE",cv2.AKAZE_create(),cv2.NORM_HAMMING,0.80),
-        ("ORB",cv2.ORB_create(nfeatures=16000,scaleFactor=1.2,nlevels=8,
-                              edgeThreshold=15,fastThreshold=7),cv2.NORM_HAMMING,0.80)
-    ])
+    akaze_factory=getattr(cv2,"AKAZE_create",None)
+    if callable(akaze_factory):
+        detectors.append(("AKAZE",akaze_factory(),cv2.NORM_HAMMING,0.80))
+    orb_factory=getattr(cv2,"ORB_create",None)
+    if callable(orb_factory):
+        detectors.append(("ORB",orb_factory(nfeatures=16000,scaleFactor=1.2,nlevels=8,
+                              edgeThreshold=15,fastThreshold=7),cv2.NORM_HAMMING,0.80))
+    if not detectors:
+        raise RuntimeError("No supported OpenCV feature detector is available")
     for name,detector,norm,ratio_limit in detectors:
         ka,da=detector.detectAndCompute(ia,mask)
         kb,db=detector.detectAndCompute(ib,mask)
