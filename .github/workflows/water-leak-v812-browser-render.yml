@@ -80,11 +80,31 @@ jobs:
                   await new Promise(resolve=>setTimeout(resolve,Math.min(20000,2000*(2**(attempt-1)))));
                 }
               }
-              const tokenRes=await fetchWithTransientRetry('https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc');
-              if(!tokenRes.ok) throw new Error('SAS HTTP '+tokenRes.status);
-              const token=(await tokenRes.json()).token;
               const raw=scene.assets.vv.href.split('?')[0];
-              const url=raw.includes('.blob.core.windows.net/')?raw+'?'+token:scene.assets.vv.href;
+              let url=scene.assets.vv.href;
+              if(raw.includes('.blob.core.windows.net/')){
+                const original=new URL(raw);
+                const signUrl=new URL('https://planetarycomputer.microsoft.com/api/sas/v1/sign');
+                signUrl.searchParams.set('href',raw);
+                try{
+                  const signedRes=await fetchWithTransientRetry(signUrl.toString());
+                  if(signedRes.ok){
+                    const signed=(await signedRes.json()).href;
+                    if(typeof signed==='string' && new URL(signed).protocol==='https:' && new URL(signed).hostname.toLowerCase()===original.hostname.toLowerCase()){
+                      url=signed;
+                      console.log('SAS signing method: direct per-asset signing');
+                    }
+                  }
+                }catch(error){console.warn('Direct per-asset signing unavailable; trying collection token: '+error.message);}
+                if(url===scene.assets.vv.href){
+                  const tokenRes=await fetchWithTransientRetry('https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc');
+                  if(!tokenRes.ok) throw new Error('Direct signing and collection SAS token unavailable; HTTP '+tokenRes.status);
+                  const token=(await tokenRes.json()).token;
+                  if(typeof token!=='string'||!token.trim()) throw new Error('Collection SAS token missing.');
+                  url=raw+'?'+token.replace(/^\?/,'');
+                  console.log('SAS signing method: collection token fallback');
+                }
+              }
               const gr=await window.parseGeoraster(url);
               if(!gr || !gr.width || !gr.height || typeof gr.getValues!=='function') throw new Error('Objet COG GeoRaster invalide : '+JSON.stringify({isObject:!!gr,keys:gr?Object.keys(gr):[],width:gr?.width,height:gr?.height,projection:gr?.projection,getValuesType:typeof gr?.getValues}));
               // Les COG utilisent getValues(options) : ils ne matérialisent pas gr.values.
