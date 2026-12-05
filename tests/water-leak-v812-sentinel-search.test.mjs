@@ -117,7 +117,11 @@ test("normalise une scène STAC et signe les liens raster", async () => {
   assert.deepEqual(data.scenes[0].polarizations, ["VV", "VH"]);
   assert.match(data.scenes[0].assets.vv.href, /sig=test-token/);
   assert.match(data.scenes[0].assets.vh.href, /sig=test-token/);
-  assert.equal(calls.length, 2);
+  // 1 STAC request + 2 per-asset direct-sign attempts + 1 cached collection token.
+  assert.equal(calls.length, 4);
+  assert.equal(calls.filter(call => call.url.endsWith("/api/stac/v1/search")).length, 1);
+  assert.equal(calls.filter(call => call.url.includes("/api/sas/v1/sign?")).length, 2);
+  assert.equal(calls.filter(call => call.url.endsWith("/api/sas/v1/token/sentinel-1-rtc")).length, 1);
 });
 
 test("retourne une liste vide sans inventer de scène", async () => {
