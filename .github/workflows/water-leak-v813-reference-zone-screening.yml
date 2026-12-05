@@ -1,0 +1,33 @@
+name: ADI WATER LEAK FINDER - V8.13 reference-zone screening
+on:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-reference-zone-screening.py"
+      - ".github/workflows/water-leak-v813-reference-zone-screening.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-zones:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster diagnostics libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio numpy
+      - name: Run preliminary reference-zone screening
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python tests/water-leak-v813-reference-zone-screening.py
+      - name: Upload reference-zone report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-reference-zone-report
+          path: v813-reference-zone-report.json
+          if-no-files-found: warn
