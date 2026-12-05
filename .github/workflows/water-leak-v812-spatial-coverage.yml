@@ -29,6 +29,8 @@ jobs:
           import json, math
           import numpy as np
           import requests
+          from requests.adapters import HTTPAdapter
+          from urllib3.util.retry import Retry
           import rasterio
           from rasterio.features import geometry_mask, geometry_window
           from rasterio.warp import transform_geom, transform
@@ -46,7 +48,13 @@ jobs:
               ("nord-est", -3.965, 5.487),
           ]
 
-          search = requests.post(
+          retry = Retry(total=4, connect=4, read=4, status=4, backoff_factor=1,
+                        status_forcelist=(429, 500, 502, 503, 504),
+                        allowed_methods=frozenset(["GET", "POST"]),
+                        respect_retry_after_header=True)
+          session = requests.Session()
+          session.mount("https://", HTTPAdapter(max_retries=retry))
+          search = session.post(
               "https://planetarycomputer.microsoft.com/api/stac/v1/search",
               json={
                   "collections": ["sentinel-1-rtc"],
@@ -65,7 +73,7 @@ jobs:
           if not scene:
               raise RuntimeError("Aucune acquisition avec VV et VH n'est disponible pour l'emprise/période.")
 
-          token_response = requests.get(
+          token_response = session.get(
               "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
               timeout=30,
           )
