@@ -41,15 +41,31 @@ def main():
     ga,gb=grid_meta(a),grid_meta(b)
     if a.crs!=b.crs:
      raise RuntimeError(pol+": CRS mismatch; A="+json.dumps(ga,sort_keys=True)+"; B="+json.dumps(gb,sort_keys=True))
-    if a.transform!=b.transform or a.width!=b.width or a.height!=b.height:
-     raise RuntimeError(pol+": exact pixel-grid mismatch; resampling prohibited; A="+json.dumps(ga,sort_keys=True)+"; B="+json.dumps(gb,sort_keys=True))
+    # Align only by exact integer pixel-index offsets on the same affine
+    # lattice. No interpolation, reprojection, or resampling is permitted.
+    ta,tb=a.transform,b.transform
+    if any(abs(x-y)>1e-9 for x,y in [(ta.a,tb.a),(ta.b,tb.b),(ta.d,tb.d),(ta.e,tb.e)]):
+     raise RuntimeError(pol+": pixel size/orientation differs; no resampling permitted; A="+json.dumps(ga,sort_keys=True)+"; B="+json.dumps(gb,sort_keys=True))
+    dc=(tb.c-ta.c)/ta.a
+    dr=(tb.f-ta.f)/ta.e
+    if abs(dc-round(dc))>1e-7 or abs(dr-round(dr))>1e-7:
+     raise RuntimeError(pol+": origins are not on the same integer pixel lattice; no resampling permitted; A="+json.dumps(ga,sort_keys=True)+"; B="+json.dumps(gb,sort_keys=True))
+    dc,dr=int(round(dc)),int(round(dr))
     bounds=transform_bounds("EPSG:4326",a.crs,*BBOX,densify_pts=21)
-    w=from_bounds(*bounds,transform=a.transform).round_offsets().round_lengths()
-    co=max(0,int(w.col_off)); ro=max(0,int(w.row_off))
-    w=Window(co,ro,min(a.width-co,int(w.width)),min(a.height-ro,int(w.height)))
-    if w.width<64 or w.height<64: raise RuntimeError(pol+": insufficient common window")
-    aa=a.read(1,window=w,masked=True).astype("float32").filled(np.nan)
-    bb=b.read(1,window=w,masked=True).astype("float32").filled(np.nan)
+    wa=from_bounds(*bounds,transform=ta).round_offsets().round_lengths()
+    ac0=max(0,int(wa.col_off),dc); ar0=max(0,int(wa.row_off),dr)
+    ac1=min(a.width,dc+b.width,int(wa.col_off+wa.width))
+    ar1=min(a.height,dr+b.height,int(wa.row_off+wa.height))
+    if ac1-ac0<64 or ar1-ar0<64: raise RuntimeError(pol+": insufficient common integer-grid window")
+    aw=Window(ac0,ar0,ac1-ac0,ar1-ar0)
+    bw=Window(ac0-dc,ar0-dr,ac1-ac0,ar1-ar0)
+    aa=a.read(1,window=aw,masked=True).astype("float32").filled(np.nan)
+    bb=b.read(1,window=bw,masked=True).astype("float32").filled(np.nan)
+    out["polarizations"].setdefault(pol,{})
+    out["polarizations"][pol]["grid_alignment"]={"method":"EXACT_INTEGER_PIXEL_OFFSET_NO_RESAMPLING",
+      "A_window":[int(ac0),int(ar0),int(ac1-ac0),int(ar1-ar0)],
+      "B_window":[int(ac0-dc),int(ar0-dr),int(ac1-ac0),int(ar1-ar0)],
+      "B_offset_pixels_relative_to_A":[dc,dr],"A_grid":ga,"B_grid":gb}
     valid=np.isfinite(aa)&np.isfinite(bb)&(aa>0)&(bb>0)
     rows=[]
     for gy in range(N):
