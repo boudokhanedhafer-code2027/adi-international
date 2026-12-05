@@ -1,0 +1,36 @@
+name: ADI WATER LEAK FINDER - V8.13 geometric grid harmonization
+
+on:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-geometric-coregistration.py"
+      - ".github/workflows/water-leak-v813-geometric-coregistration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  geometric-grid-harmonization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster processing libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio numpy
+      - name: Harmonize B rasters onto A geospatial grid and validate shared pixels
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python tests/water-leak-v813-geometric-coregistration.py
+      - name: Upload geometric grid report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-geometric-grid-report
+          path: v813-geometric-grid-report.json
+          if-no-files-found: warn
