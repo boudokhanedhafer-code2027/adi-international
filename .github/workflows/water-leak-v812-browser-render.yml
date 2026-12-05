@@ -67,17 +67,17 @@ jobs:
               if(!scene) throw new Error('Aucune scène VV réelle dans le catalogue.');
               async function fetchWithTransientRetry(url, options = {}) {
                 const retryable = new Set([429,500,502,503,504]);
-                for(let attempt=1;attempt<=4;attempt++){
+                for(let attempt=1;attempt<=6;attempt++){
                   try{
                     const response=await fetch(url,options);
-                    if(response.ok || !retryable.has(response.status) || attempt===4) return response;
+                    if(response.ok || !retryable.has(response.status) || attempt===6) return response;
                     await response.body?.cancel();
                     console.warn('SAS temporaire HTTP '+response.status+'; nouvelle tentative '+attempt+'/3');
                   }catch(error){
-                    if(attempt===4) throw error;
+                    if(attempt===6) throw error;
                     console.warn('Erreur réseau SAS; nouvelle tentative '+attempt+'/3: '+error.message);
                   }
-                  await new Promise(resolve=>setTimeout(resolve,1000*(2**(attempt-1))));
+                  await new Promise(resolve=>setTimeout(resolve,Math.min(20000,2000*(2**(attempt-1)))));
                 }
               }
               const tokenRes=await fetchWithTransientRetry('https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc');
