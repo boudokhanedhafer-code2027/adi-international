@@ -52,7 +52,7 @@ def read_pair(a,b,token,pol):
             # Limit feature analysis to a deterministic max dimension while retaining same grid.
             width,height=c1-c0,r1-r0
             if width<64 or height<64: raise RuntimeError(pol+": fenêtre commune trop petite")
-            scale=min(1.0,1600/width,1200/height)
+            scale=1.0  # Native-resolution diagnostic; do not downsample tie-point measurements.
             ow,oh=max(64,int(width*scale)),max(64,int(height*scale))
             # Resample each acquisition onto the same pixel-index footprint.
             arr_a=da.read(1,window=Window(c0,r0,width,height),out_shape=(oh,ow),resampling=rasterio.enums.Resampling.average,masked=True)
@@ -103,7 +103,7 @@ def register(va,vb,valid,meta,pol):
     src=np.float32([ka[m.queryIdx].pt for m in good]).reshape(-1,1,2)
     dst=np.float32([kb[m.trainIdx].pt for m in good]).reshape(-1,1,2)
     M,inliers=cv2.estimateAffinePartial2D(src,dst,method=cv2.RANSAC,
-        ransacReprojThreshold=2.0,maxIters=10000,confidence=0.999,refineIters=20)
+        ransacReprojThreshold=0.5,maxIters=20000,confidence=0.999,refineIters=20)
     if M is None or inliers is None:
         result.update(status="BLOCKED",reason="estimation RANSAC impossible")
         return result
@@ -119,12 +119,12 @@ def register(va,vb,valid,meta,pol):
     shift=[float(M[0,2]),float(M[1,2])]
     inlier_count=int(mask.sum()); ratio=inlier_count/len(good)
     result.update({"status":"MEASURED" if inlier_count>=20 else "BLOCKED",
-        "inliers":inlier_count,"inlier_ratio":round(ratio,5),"rmse_pixels":round(rmse,5) if rmse is not None else None,
+        "inliers":inlier_count,"inlier_ratio":round(ratio,5),"rmse_pixels":round(rmse,5) if rmse is not None else None,\n        "residual_p90_pixels":round(float(np.percentile(residual,90)),5) if len(residual) else None,\n        "residual_p95_pixels":round(float(np.percentile(residual,95)),5) if len(residual) else None,
         "median_residual_pixels":round(median,5) if median is not None else None,
         "estimated_residual_translation_pixels_B_to_A": [round(x,5) for x in shift],
         "estimated_rotation_degrees":round(math.degrees(math.atan2(M[1,0],M[0,0])),5),
         "spatial_grid_4x4_cells_with_inliers":len(cells),"spatial_grid_cells":[list(x) for x in sorted(cells)],
-        "gate_pass":bool(inlier_count>=30 and ratio>=0.25 and rmse is not None and rmse<=0.5 and len(cells)>=8),
+        "gate_pass":bool(inlier_count>=30 and ratio>=0.25 and rmse is not None and rmse<=0.5 and float(np.percentile(residual,95))<=1.0 and len(cells)>=8),
         "interpretation":"Image tie-point diagnostic only; does not establish radiometric calibration or underground leakage."})
     return result
 
