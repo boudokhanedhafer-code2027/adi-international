@@ -73,26 +73,35 @@ jobs:
           if not scene:
               raise RuntimeError("Aucune acquisition avec VV et VH n'est disponible pour l'emprise/période.")
 
-          token_response = session.get(
-              "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
-              timeout=30,
-          )
-          print("SAS endpoint HTTP:", token_response.status_code)
-          token_response.raise_for_status()
-          sas = token_response.json().get("token")
-          if not sas:
-              raise RuntimeError("Jeton d'accès temporaire aux rasters absent.")
-
-          props = scene.get("properties", {})
-          print("Acquisition:", scene.get("id"))
-          print("Date UTC:", props.get("datetime"))
-          print("Plateforme:", props.get("platform") or props.get("constellation"))
-          print("Direction orbitale:", props.get("sat:orbit_state"))
-          print("Orbite relative:", props.get("sat:relative_orbit") or props.get("sat:relative_orbit_number"))
-          print("Mode radar:", props.get("sar:instrument_mode"))
-          print("Angle incidence catalogue:", props.get("sar:incidence_angle"))
-          print("Polarisation:", json.dumps(props.get("sar:polarizations", [])))
-
+          def sign_asset(raw_href):
+              clean = raw_href.split("?", 1)[0]
+              parsed = requests.utils.urlparse(clean)
+              if not parsed.hostname or not parsed.hostname.lower().endswith(".blob.core.windows.net"):
+                  return raw_href
+              sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
+              try:
+                  signed_response = session.get(sign_url, params={"href": clean}, timeout=30)
+                  print("Per-asset SAS signing HTTP:", signed_response.status_code)
+                  if signed_response.ok:
+                      signed_href = signed_response.json().get("href")
+                      if signed_href:
+                          signed_host = requests.utils.urlparse(signed_href).hostname
+                          if signed_host and signed_host.lower() == parsed.hostname.lower() and signed_href.startswith("https://"):
+                              print("SAS signing method: direct per-asset signing")
+                              return signed_href
+              except requests.RequestException as exc:
+                  print("Direct per-asset signing unavailable; trying collection token:", str(exc))
+              token_response = session.get(
+                  "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
+                  timeout=30
+              )
+              print("Collection SAS token HTTP:", token_response.status_code)
+              token_response.raise_for_status()
+              token = token_response.json().get("token")
+              if not token:
+                  raise RuntimeError("Direct signing and collection SAS token both unavailable.")
+              print("SAS signing method: collection token fallback")
+              return clean + "?" + token.lstrip("?")
           # Transform the complete WGS84 pilot polygon to each raster's native CRS.
           wgs84_polygon = {
               "type": "Polygon",
@@ -110,8 +119,7 @@ jobs:
 
           for key in ("vv", "vh"):
               raw_href = scene["assets"][key]["href"]
-              clean_href = raw_href.split("?", 1)[0]
-              href = clean_href + "?" + sas if ".blob.core.windows.net/" in clean_href else raw_href
+              href = sign_asset(raw_href)
 
               with rasterio.Env(
                   GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
