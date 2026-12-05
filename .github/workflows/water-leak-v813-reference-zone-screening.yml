@@ -1,3 +1,4 @@
+# Trigger a fresh V8.13 run after preserving integer-grid alignment metadata in the report.
 name: ADI WATER LEAK FINDER - V8.13 reference-zone screening
 on:
   push:
