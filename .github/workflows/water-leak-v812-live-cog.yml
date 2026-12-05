@@ -65,12 +65,35 @@ jobs:
               await new Promise(resolve => setTimeout(resolve, Math.min(20000, 2000 * (2 ** (attempt - 1)))));
             }
           }
-          const tokenResponse = await fetchWithTransientRetry(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) }, "SAS token");
-          console.log("SAS token endpoint HTTP:", tokenResponse.status);
-          if (!tokenResponse.ok) throw new Error("SAS token endpoint failed: HTTP " + tokenResponse.status);
-          const tokenData = await tokenResponse.json();
-          const sas = tokenData?.token;
-          if (typeof sas !== "string" || !sas.trim()) throw new Error("SAS token missing from token response.");
+          async function signAsset(rawHref) {
+            const clean = rawHref.split("?")[0];
+            const original = new URL(clean);
+            if (!original.hostname.toLowerCase().endsWith(".blob.core.windows.net")) return rawHref;
+            const signUrl = new URL("https://planetarycomputer.microsoft.com/api/sas/v1/sign");
+            signUrl.searchParams.set("href", clean);
+            try {
+              const signedResponse = await fetchWithTransientRetry(signUrl.toString(), { signal: AbortSignal.timeout(30000) }, "per-asset SAS sign");
+              if (signedResponse.ok) {
+                const signed = await signedResponse.json();
+                if (typeof signed?.href === "string") {
+                  const signedUrl = new URL(signed.href);
+                  if (signedUrl.protocol === "https:" && signedUrl.hostname.toLowerCase() === original.hostname.toLowerCase()) {
+                    console.log("SAS signing method: direct per-asset signing");
+                    return signed.href;
+                  }
+                }
+              }
+              console.warn("Direct per-asset signing unavailable; trying collection token.");
+            } catch (error) {
+              console.warn("Direct per-asset signing failed; trying collection token: " + error.message);
+            }
+            const tokenResponse = await fetchWithTransientRetry(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) }, "collection SAS token");
+            if (!tokenResponse.ok) throw new Error("Direct signing and collection SAS token both unavailable; token HTTP " + tokenResponse.status);
+            const token = (await tokenResponse.json())?.token;
+            if (typeof token !== "string" || !token.trim()) throw new Error("Collection SAS token missing.");
+            console.log("SAS signing method: collection token fallback");
+            return clean + "?" + token.replace(/^\?/, "");
+          }
 
           const scene = stac.features.find(f => f.assets?.vv?.href && f.assets?.vh?.href);
           if (!scene) throw new Error("No returned scene has both VV and VH assets.");
@@ -88,8 +111,7 @@ jobs:
 
           async function inspectAsset(key) {
             const rawHref = scene.assets[key].href;
-            const cleanHref = rawHref.split("?")[0];
-            const href = cleanHref.includes(".blob.core.windows.net/") ? cleanHref + "?" + sas : rawHref;
+            const href = await signAsset(rawHref);
             const response = await fetch(href, {
               headers: { Range: "bytes=0-15" },
               signal: AbortSignal.timeout(45000)
@@ -163,15 +185,35 @@ jobs:
                         and f.get("assets", {}).get("vh", {}).get("href")), None)
           if not scene:
               raise RuntimeError("No scene with both VV and VH assets.")
-          token_response = session.get(
-              "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
-              timeout=30
-          )
-          print("Raster metadata SAS HTTP:", token_response.status_code)
-          token_response.raise_for_status()
-          sas = token_response.json().get("token")
-          if not sas:
-              raise RuntimeError("SAS token unavailable.")
+          def sign_asset(raw_href):
+              clean = raw_href.split("?", 1)[0]
+              parsed = requests.utils.urlparse(clean)
+              if not parsed.hostname or not parsed.hostname.lower().endswith(".blob.core.windows.net"):
+                  return raw_href
+              sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
+              try:
+                  signed_response = session.get(sign_url, params={"href": clean}, timeout=30)
+                  print("Per-asset SAS signing HTTP:", signed_response.status_code)
+                  if signed_response.ok:
+                      signed_href = signed_response.json().get("href")
+                      if signed_href:
+                          signed_host = requests.utils.urlparse(signed_href).hostname
+                          if signed_host and signed_host.lower() == parsed.hostname.lower() and signed_href.startswith("https://"):
+                              print("SAS signing method: direct per-asset signing")
+                              return signed_href
+              except requests.RequestException as exc:
+                  print("Direct per-asset signing unavailable; trying collection token:", str(exc))
+              token_response = session.get(
+                  "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
+                  timeout=30
+              )
+              print("Collection SAS token HTTP:", token_response.status_code)
+              token_response.raise_for_status()
+              token = token_response.json().get("token")
+              if not token:
+                  raise RuntimeError("Direct signing and collection SAS token both unavailable.")
+              print("SAS signing method: collection token fallback")
+              return clean + "?" + token.lstrip("?")
 
           print("Raster scene:", scene["id"])
           from rasterio.warp import transform as transform_coords
@@ -190,8 +232,7 @@ jobs:
 
           for key in ("vv", "vh"):
               raw_href = scene["assets"][key]["href"]
-              clean_href = raw_href.split("?", 1)[0]
-              href = clean_href + "?" + sas if ".blob.core.windows.net/" in clean_href else raw_href
+              href = sign_asset(raw_href)
               with rasterio.Env(
                   GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                   GDAL_HTTP_MAX_RETRY="2",
