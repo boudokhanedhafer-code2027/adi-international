@@ -52,17 +52,17 @@ jobs:
 
           async function fetchWithTransientRetry(url, options = {}, label = "request") {
             const retryable = new Set([429, 500, 502, 503, 504]);
-            for (let attempt = 1; attempt <= 4; attempt++) {
+            for (let attempt = 1; attempt <= 6; attempt++) {
               try {
                 const response = await fetch(url, options);
-                if (response.ok || !retryable.has(response.status) || attempt === 4) return response;
+                if (response.ok || !retryable.has(response.status) || attempt === 6) return response;
                 console.warn(label + " transient HTTP " + response.status + "; retry " + attempt + "/3");
                 await response.body?.cancel();
               } catch (error) {
-                if (attempt === 4) throw error;
+                if (attempt === 6) throw error;
                 console.warn(label + " network error; retry " + attempt + "/3: " + error.message);
               }
-              await new Promise(resolve => setTimeout(resolve, 1000 * (2 ** (attempt - 1))));
+              await new Promise(resolve => setTimeout(resolve, Math.min(20000, 2000 * (2 ** (attempt - 1)))));
             }
           }
           const tokenResponse = await fetchWithTransientRetry(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) }, "SAS token");
@@ -146,7 +146,7 @@ jobs:
               "limit": 10,
               "sortby": [{"field": "properties.datetime", "direction": "desc"}],
           }
-          retry = Retry(total=4, connect=4, read=4, status=4, backoff_factor=1,
+          retry = Retry(total=6, connect=6, read=6, status=6, backoff_factor=2,
                         status_forcelist=(429, 500, 502, 503, 504),
                         allowed_methods=frozenset(["GET", "POST"]),
                         respect_retry_after_header=True)
