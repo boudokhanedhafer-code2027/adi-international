@@ -3,7 +3,7 @@
 import json, sys
 import numpy as np
 import requests, rasterio
-from rasterio.warp import transform_bounds, reproject, Resampling
+from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds, Window
 
 BASE="https://planetarycomputer.microsoft.com/api/sas/v1"
@@ -33,19 +33,17 @@ def main():
   hrefs=[sign(s["assets"][pol]["href"]) for s in scenes]
   with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MAX_RETRY="2",GDAL_HTTP_RETRY_DELAY="1"):
    with rasterio.open(hrefs[0]) as a, rasterio.open(hrefs[1]) as b:
-    if a.crs!=b.crs: raise RuntimeError(pol+": CRS mismatch")
+    if a.crs!=b.crs:
+     raise RuntimeError(pol+": CRS mismatch; no comparison performed")
+    if a.transform!=b.transform or a.width!=b.width or a.height!=b.height:
+     raise RuntimeError(pol+": exact pixel-grid mismatch; resampling prohibited for this validation")
     bounds=transform_bounds("EPSG:4326",a.crs,*BBOX,densify_pts=21)
-    left=max(a.bounds.left,b.bounds.left,bounds[0]); bottom=max(a.bounds.bottom,b.bounds.bottom,bounds[1])
-    right=min(a.bounds.right,b.bounds.right,bounds[2]); top=min(a.bounds.top,b.bounds.top,bounds[3])
-    w=from_bounds(left,bottom,right,top,transform=a.transform).round_offsets().round_lengths()
+    w=from_bounds(*bounds,transform=a.transform).round_offsets().round_lengths()
     co=max(0,int(w.col_off)); ro=max(0,int(w.row_off))
     w=Window(co,ro,min(a.width-co,int(w.width)),min(a.height-ro,int(w.height)))
     if w.width<64 or w.height<64: raise RuntimeError(pol+": insufficient common window")
     aa=a.read(1,window=w,masked=True).astype("float32").filled(np.nan)
-    bb=np.full((int(w.height),int(w.width)),np.nan,dtype="float32")
-    tr=rasterio.windows.transform(w,a.transform)
-    reproject(source=rasterio.band(b,1),destination=bb,src_transform=b.transform,src_crs=b.crs,
-      src_nodata=b.nodata,dst_transform=tr,dst_crs=a.crs,dst_nodata=np.nan,resampling=Resampling.bilinear)
+    bb=b.read(1,window=w,masked=True).astype("float32").filled(np.nan)
     valid=np.isfinite(aa)&np.isfinite(bb)&(aa>0)&(bb>0)
     rows=[]
     for gy in range(N):
@@ -59,7 +57,6 @@ def main():
         "status":"INSUFFICIENT_VALID_PIXELS"})
        continue
       av=va[m].astype("float64"); bv=vb[m].astype("float64")
-      # Robust temporal difference, normalized symmetrically; descriptive, not a physical change product.
       denom=np.abs(av)+np.abs(bv)
       spd=200.0*(bv-av)/np.maximum(denom,1e-12)
       rows.append({"zone":f"R{gy+1}C{gx+1}","valid_pixels":count,"valid_fraction":count/total,
@@ -69,6 +66,12 @@ def main():
        "symmetric_difference_p05_pct":float(np.percentile(spd,5)),
        "symmetric_difference_p95_pct":float(np.percentile(spd,95)),
        "status":"PRELIMINARY_LOW_CHANGE_SCREEN_ONLY"})
+    eligible=[z for z in rows if z["status"]=="PRELIMINARY_LOW_CHANGE_SCREEN_ONLY"]
+    ranked=sorted(eligible,key=lambda z:z["abs_median_symmetric_difference_pct"])
+    out["polarizations"][pol]={"zones":rows,"eligible_zone_count":len(eligible),
+      "preliminary_low_change_order":[z["zone"] for z in ranked],"grid_validation":"EXACT_MATCH_NO_RESAMPLING",
+      "interpretation":"Low temporal difference is only a screening clue. It does not establish stable land cover, calibration validity, or absolute geolocation."}
+    print(pol.upper(),json.dumps(out["polarizations"][pol]))
     eligible=[z for z in rows if z["status"]=="PRELIMINARY_LOW_CHANGE_SCREEN_ONLY"]
     ranked=sorted(eligible,key=lambda z:z["abs_median_symmetric_difference_pct"])
     out["polarizations"][pol]={"zones":rows,"eligible_zone_count":len(eligible),
