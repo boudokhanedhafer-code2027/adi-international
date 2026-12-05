@@ -1,0 +1,33 @@
+name: ADI WATER LEAK FINDER - V8.13 VV VH holdout outlier audit
+on:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-vv-vh-outlier-audit.py"
+      - ".github/workflows/water-leak-v813-vv-vh-outlier-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  outlier-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only audit dependencies
+        run: python -m pip install --disable-pip-version-check requests rasterio numpy opencv-python-headless
+      - name: Audit VV VH held-out residual outliers
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python tests/water-leak-v813-vv-vh-outlier-audit.py
+      - name: Upload outlier audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-vv-vh-outlier-audit
+          path: v813-vv-vh-outlier-audit.json
+          if-no-files-found: warn
