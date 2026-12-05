@@ -61,8 +61,7 @@ def main():
     bw=Window(ac0-dc,ar0-dr,ac1-ac0,ar1-ar0)
     aa=a.read(1,window=aw,masked=True).astype("float32").filled(np.nan)
     bb=b.read(1,window=bw,masked=True).astype("float32").filled(np.nan)
-    out["polarizations"].setdefault(pol,{})
-    out["polarizations"][pol]["grid_alignment"]={"method":"EXACT_INTEGER_PIXEL_OFFSET_NO_RESAMPLING",
+    grid_alignment={"method":"EXACT_INTEGER_PIXEL_OFFSET_NO_RESAMPLING",
       "A_window":[int(ac0),int(ar0),int(ac1-ac0),int(ar1-ar0)],
       "B_window":[int(ac0-dc),int(ar0-dr),int(ac1-ac0),int(ar1-ar0)],
       "B_offset_pixels_relative_to_A":[dc,dr],"A_grid":ga,"B_grid":gb}
@@ -91,14 +90,10 @@ def main():
     eligible=[z for z in rows if z["status"]=="PRELIMINARY_LOW_CHANGE_SCREEN_ONLY"]
     ranked=sorted(eligible,key=lambda z:z["abs_median_symmetric_difference_pct"])
     out["polarizations"][pol]={"zones":rows,"eligible_zone_count":len(eligible),
-      "preliminary_low_change_order":[z["zone"] for z in ranked],"grid_validation":"EXACT_MATCH_NO_RESAMPLING",
-      "interpretation":"Low temporal difference is only a screening clue. It does not establish stable land cover, calibration validity, or absolute geolocation."}
-    print(pol.upper(),json.dumps(out["polarizations"][pol]))
-    eligible=[z for z in rows if z["status"]=="PRELIMINARY_LOW_CHANGE_SCREEN_ONLY"]
-    ranked=sorted(eligible,key=lambda z:z["abs_median_symmetric_difference_pct"])
-    out["polarizations"][pol]={"zones":rows,"eligible_zone_count":len(eligible),
       "preliminary_low_change_order":[z["zone"] for z in ranked],
-      "interpretation":"Low temporal difference is only a screening clue. It does not establish stable land cover, calibration validity, or geometric accuracy."}
+      "grid_alignment":grid_alignment,
+      "grid_validation":"EXACT_INTEGER_PIXEL_OFFSET_NO_RESAMPLING",
+      "interpretation":"Low temporal difference is only a screening clue. It does not establish stable land cover, calibration validity, or absolute geolocation."}
     print(pol.upper(),json.dumps(out["polarizations"][pol]))
  # Jointly rank only sectors that have usable VV and VH data. This is a
  # reconnaissance queue, not a leak score and not a field-ready GPS layer.
