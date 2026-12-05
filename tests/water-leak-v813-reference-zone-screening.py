@@ -33,10 +33,16 @@ def main():
   hrefs=[sign(s["assets"][pol]["href"]) for s in scenes]
   with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MAX_RETRY="2",GDAL_HTTP_RETRY_DELAY="1"):
    with rasterio.open(hrefs[0]) as a, rasterio.open(hrefs[1]) as b:
+    def grid_meta(ds):
+     return {"crs":str(ds.crs),"width":ds.width,"height":ds.height,
+      "transform":[float(v) for v in ds.transform],
+      "pixel_size":[float(ds.transform.a),float(ds.transform.e)],
+      "bounds":[float(v) for v in ds.bounds]}
+    ga,gb=grid_meta(a),grid_meta(b)
     if a.crs!=b.crs:
-     raise RuntimeError(pol+": CRS mismatch; no comparison performed")
+     raise RuntimeError(pol+": CRS mismatch; A="+json.dumps(ga,sort_keys=True)+"; B="+json.dumps(gb,sort_keys=True))
     if a.transform!=b.transform or a.width!=b.width or a.height!=b.height:
-     raise RuntimeError(pol+": exact pixel-grid mismatch; resampling prohibited for this validation")
+     raise RuntimeError(pol+": exact pixel-grid mismatch; resampling prohibited; A="+json.dumps(ga,sort_keys=True)+"; B="+json.dumps(gb,sort_keys=True))
     bounds=transform_bounds("EPSG:4326",a.crs,*BBOX,densify_pts=21)
     w=from_bounds(*bounds,transform=a.transform).round_offsets().round_lengths()
     co=max(0,int(w.col_off)); ro=max(0,int(w.row_off))
