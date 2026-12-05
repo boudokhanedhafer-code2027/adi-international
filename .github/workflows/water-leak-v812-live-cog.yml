@@ -50,7 +50,22 @@ jobs:
             throw new Error("No Sentinel-1 RTC scenes available for the selected area and period.");
           }
 
-          const tokenResponse = await fetch(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) });
+          async function fetchWithTransientRetry(url, options = {}, label = "request") {
+            const retryable = new Set([429, 500, 502, 503, 504]);
+            for (let attempt = 1; attempt <= 4; attempt++) {
+              try {
+                const response = await fetch(url, options);
+                if (response.ok || !retryable.has(response.status) || attempt === 4) return response;
+                console.warn(label + " transient HTTP " + response.status + "; retry " + attempt + "/3");
+                await response.body?.cancel();
+              } catch (error) {
+                if (attempt === 4) throw error;
+                console.warn(label + " network error; retry " + attempt + "/3: " + error.message);
+              }
+              await new Promise(resolve => setTimeout(resolve, 1000 * (2 ** (attempt - 1))));
+            }
+          }
+          const tokenResponse = await fetchWithTransientRetry(process.env.TOKEN_URL, { signal: AbortSignal.timeout(30000) }, "SAS token");
           console.log("SAS token endpoint HTTP:", tokenResponse.status);
           if (!tokenResponse.ok) throw new Error("SAS token endpoint failed: HTTP " + tokenResponse.status);
           const tokenData = await tokenResponse.json();
@@ -116,6 +131,8 @@ jobs:
           python <<'PY'
           import json, math, os
           import requests
+          from requests.adapters import HTTPAdapter
+          from urllib3.util.retry import Retry
           import rasterio
           from rasterio.windows import Window
 
@@ -129,7 +146,13 @@ jobs:
               "limit": 10,
               "sortby": [{"field": "properties.datetime", "direction": "desc"}],
           }
-          response = requests.post(
+          retry = Retry(total=4, connect=4, read=4, status=4, backoff_factor=1,
+                        status_forcelist=(429, 500, 502, 503, 504),
+                        allowed_methods=frozenset(["GET", "POST"]),
+                        respect_retry_after_header=True)
+          session = requests.Session()
+          session.mount("https://", HTTPAdapter(max_retries=retry))
+          response = session.post(
               "https://planetarycomputer.microsoft.com/api/stac/v1/search",
               json=query, timeout=45
           )
@@ -140,7 +163,7 @@ jobs:
                         and f.get("assets", {}).get("vh", {}).get("href")), None)
           if not scene:
               raise RuntimeError("No scene with both VV and VH assets.")
-          token_response = requests.get(
+          token_response = session.get(
               "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
               timeout=30
           )
