@@ -31,3 +31,5 @@ jobs:
           name: adi-water-leak-v813-reference-zone-report
           path: v813-reference-zone-report.json
           if-no-files-found: warn
+
+# V8.13: screening uses exact integer-pixel overlap windows only; never resamples.
