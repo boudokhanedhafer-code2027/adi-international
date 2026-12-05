@@ -119,7 +119,9 @@ def register(va,vb,valid,meta,pol):
     shift=[float(M[0,2]),float(M[1,2])]
     inlier_count=int(mask.sum()); ratio=inlier_count/len(good)
     result.update({"status":"MEASURED" if inlier_count>=20 else "BLOCKED",
-        "inliers":inlier_count,"inlier_ratio":round(ratio,5),"rmse_pixels":round(rmse,5) if rmse is not None else None,\n        "residual_p90_pixels":round(float(np.percentile(residual,90)),5) if len(residual) else None,\n        "residual_p95_pixels":round(float(np.percentile(residual,95)),5) if len(residual) else None,
+        "inliers":inlier_count,"inlier_ratio":round(ratio,5),"rmse_pixels":round(rmse,5) if rmse is not None else None,
+        "residual_p90_pixels":round(float(np.percentile(residual,90)),5) if len(residual) else None,
+        "residual_p95_pixels":round(float(np.percentile(residual,95)),5) if len(residual) else None,
         "median_residual_pixels":round(median,5) if median is not None else None,
         "estimated_residual_translation_pixels_B_to_A": [round(x,5) for x in shift],
         "estimated_rotation_degrees":round(math.degrees(math.atan2(M[1,0],M[0,0])),5),
