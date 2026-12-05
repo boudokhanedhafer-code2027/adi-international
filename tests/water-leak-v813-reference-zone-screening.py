@@ -13,8 +13,8 @@ PAIR=[
 "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
 "S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_rtc"]
 N=4
-out={"version":"V8.13-reference-zone-screening","pair_ids":PAIR,"grid":f"{N}x{N}",
-     "status":"BLOCKED","polarizations":{},"gps_candidates_enabled":False,"leak_diagnosis_enabled":False}
+out={"version":"V8.13-reference-zone-screening","study_area":"Abobo","mode":"PROTOTYPE_ONLY_NOT_FIELD_OPERATIONAL","pair_ids":PAIR,"grid":f"{N}x{N}",
+     "status":"BLOCKED","polarizations":{},"cross_date_radiometric_consistency_gate":"NOT_PROVEN","independent_surveyed_gcp_gate":"MISSING","field_work_order_enabled":False,"gps_candidates_enabled":False,"leak_diagnosis_enabled":False}
 
 def sign(href):
  r=requests.get(BASE+"/sign",params={"href":href},timeout=45); r.raise_for_status()
@@ -75,10 +75,26 @@ def main():
       "preliminary_low_change_order":[z["zone"] for z in ranked],
       "interpretation":"Low temporal difference is only a screening clue. It does not establish stable land cover, calibration validity, or geometric accuracy."}
     print(pol.upper(),json.dumps(out["polarizations"][pol]))
+ # Jointly rank only sectors that have usable VV and VH data. This is a
+ # reconnaissance queue, not a leak score and not a field-ready GPS layer.
+ vv={z["zone"]:z for z in out["polarizations"]["vv"]["zones"]}
+ vh={z["zone"]:z for z in out["polarizations"]["vh"]["zones"]}
+ joint=[]
+ for zone in sorted(set(vv)&set(vh)):
+  a,b=vv[zone],vh[zone]
+  if a.get("status")!="PRELIMINARY_LOW_CHANGE_SCREEN_ONLY" or b.get("status")!="PRELIMINARY_LOW_CHANGE_SCREEN_ONLY":
+   continue
+  joint.append({"zone":zone,"vv_abs_median_difference_pct":a["abs_median_symmetric_difference_pct"],
+   "vh_abs_median_difference_pct":b["abs_median_symmetric_difference_pct"],
+   "joint_descriptive_change_pct":(a["abs_median_symmetric_difference_pct"]+b["abs_median_symmetric_difference_pct"])/2,
+   "classification":"REVIEW_FIRST_NOT_LEAK_PRIORITY"})
+ joint.sort(key=lambda z:z["joint_descriptive_change_pct"])
+ out["joint_reconnaissance_order"]=joint
+ out["field_sampling_note"]="Use sector labels to organize desk review only. No precise location or leak claim is produced."
  out["status"]="REFERENCE_ZONE_SCREEN_COMPLETED_REVIEW_REQUIRED"
  out["interpretation"]=("Zone summaries identify areas with comparatively low A/B backscatter difference for human review only. "
   "They are not certified pseudo-invariant targets, not leak indicators, and not GPS candidates. "
-  "No radiometric normalization or independent surveyed control was applied.")
+  "No radiometric normalization or independent surveyed control was applied. Abobo remains a prototype; no field-operational zones, GPS points, or work orders are authorized by this output.")
  with open("v813-reference-zone-report.json","w") as f: json.dump(out,f,indent=2)
  print("FINAL",json.dumps(out))
 if __name__=="__main__":
