@@ -51,11 +51,65 @@ export async function onRequest({ request }) {
     const rawFeatureCount=allUnique.length;
     const scenesSource=allUnique.slice(0,limit);
     hasNextPage=hasNextPage||allUnique.length>limit;
-    const tokenResponse=await fetch("https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc");
-    const tokenData=tokenResponse.ok?await tokenResponse.json():null;
-    const sas=tokenData?.token||"";
-    const signHref=href=>{if(!href)return href;const clean=href.split("?")[0];return sas&&clean.includes(".blob.core.windows.net/")?clean+"?"+sas:href;};
-    const scenes=scenesSource.map(f=>({id:f.id,datetime:f.properties?.datetime||null,platform:f.properties?.platform||f.properties?.constellation||"Sentinel-1",instrument:f.properties?.instruments?.join(", ")||"SAR",orbit:f.properties?.["sat:orbit_state"]||null,polarizations:f.properties?.["sar:polarizations"]||[],geometry:f.geometry,assets:Object.fromEntries(["rendered_preview","thumbnail","vv","vh"].filter(k=>f.assets?.[k]).map(k=>[k,{href:signHref(f.assets[k].href),title:f.assets[k].title||k}]))}));
-    return Response.json({source:"Microsoft Planetary Computer STAC",collection:"sentinel-1-rtc",bbox,datetime:start+"/"+stop,requestedLimit:limit,maxPages,pagesFetched,rawFeatureCount,count:scenes.length,hasNextPage,diagnostic:rawFeatureCount===0?"Le catalogue STAC n'a retourné aucune scène pour cette emprise et cette période.":"Scènes uniques agrégées : "+rawFeatureCount+" ; "+scenes.length+" affichée(s), limite globale "+limit+" ; pagination parcourue : "+pagesFetched+" page(s).",scenes,notice:"Les polarisations VV/VH sont des observations radar de surface, pas une mesure magnétique et ne prouvent pas la présence de conduites enterrées."},{headers:{...cors,"cache-control":"public, max-age=300"}});
+    const sasBase="https://planetarycomputer.microsoft.com/api/sas/v1";
+    const tokenCache=new Map();
+    const getToken=async path=>{
+      if(!tokenCache.has(path)) tokenCache.set(path,(async()=>{
+        try{
+          const response=await fetch(sasBase+path,{headers:{"accept":"application/json"}});
+          if(!response.ok)return "";
+          const body=await response.json();
+          return typeof body?.token==="string"?body.token:"";
+        }catch{return "";}
+      })());
+      return tokenCache.get(path);
+    };
+    const signAsset=async href=>{
+      if(!href)return {href,method:"missing"};
+      let assetUrl;
+      try{assetUrl=new URL(href);}catch{return {href,method:"invalid_url"};}
+      const host=assetUrl.hostname.toLowerCase();
+      if(assetUrl.protocol!=="https:"||!host.endsWith(".blob.core.windows.net"))
+        return {href,method:"not_blob_asset"};
+      const clean=assetUrl.origin+assetUrl.pathname;
+      // 1) Direct per-asset signing, matching the documented fallback test.
+      try{
+        const signUrl=new URL(sasBase+"/sign");
+        signUrl.searchParams.set("href",clean);
+        const response=await fetch(signUrl.toString(),{headers:{"accept":"application/json"}});
+        if(response.ok){
+          const body=await response.json();
+          if(typeof body?.href==="string"){
+            const signedUrl=new URL(body.href);
+            if(signedUrl.protocol==="https:"&&signedUrl.hostname.toLowerCase()===host)
+              return {href:body.href,method:"direct_sign"};
+          }
+        }
+      }catch{}
+      // 2) Collection token, cached once per request.
+      let token=await getToken("/token/sentinel-1-rtc");
+      if(token)return {href:clean+"?"+token.replace(/^\?/,""),method:"collection_token"};
+      // 3) Storage-account/container token, cached for each container.
+      const parts=assetUrl.pathname.split("/").filter(Boolean);
+      if(parts.length){
+        token=await getToken("/token/"+host.split(".")[0]+"/"+encodeURIComponent(parts[0]));
+        if(token)return {href:clean+"?"+token.replace(/^\?/,""),method:"storage_container_token"};
+      }
+      return {href,method:"signing_unavailable"};
+    };
+    const scenes=await Promise.all(scenesSource.map(async f=>{
+      const p=f.properties||{};
+      const rawIncidence=p["sar:incidence_angle"];
+      const incidence=rawIncidence===null||rawIncidence===undefined||rawIncidence===""?NaN:Number(rawIncidence);
+      const assetEntries=await Promise.all(["rendered_preview","thumbnail","vv","vh"].filter(k=>f.assets?.[k]).map(async k=>{
+        const signed=await signAsset(f.assets[k].href);
+        return [k,{href:signed.href,title:f.assets[k].title||k,signingMethod:signed.method}];
+      }));
+      return {id:f.id,datetime:p.datetime||null,platform:p.platform||p.constellation||"Sentinel-1",instrument:p.instruments?.join(", ")||"SAR",orbit:p["sat:orbit_state"]||null,relativeOrbit:p["sat:relative_orbit"]??p["sat:relative_orbit_number"]??null,instrumentMode:p["sar:instrument_mode"]||null,productType:p["sar:product_type"]||null,incidenceAngle:Number.isFinite(incidence)?incidence:null,polarizations:p["sar:polarizations"]||[],geometry:f.geometry,assets:Object.fromEntries(assetEntries)};
+    }));
+    const signingSummary={direct_sign:0,collection_token:0,storage_container_token:0,signing_unavailable:0,not_blob_asset:0};
+    for(const scene of scenes)for(const asset of Object.values(scene.assets)){if(Object.hasOwn(signingSummary,asset.signingMethod))signingSummary[asset.signingMethod]++;}
+
+    return Response.json({source:"Microsoft Planetary Computer STAC",collection:"sentinel-1-rtc",bbox,datetime:start+"/"+stop,requestedLimit:limit,maxPages,pagesFetched,rawFeatureCount,count:scenes.length,hasNextPage,signingSummary,diagnostic:rawFeatureCount===0?"Le catalogue STAC n'a retourné aucune scène pour cette emprise et cette période.":"Scènes uniques agrégées : "+rawFeatureCount+" ; "+scenes.length+" affichée(s), limite globale "+limit+" ; pagination parcourue : "+pagesFetched+" page(s).",scenes,notice:"Les polarisations VV/VH sont des observations radar de surface, pas une mesure magnétique et ne prouvent pas la présence de conduites enterrées."},{headers:{...cors,"cache-control":"public, max-age=300"}});
   } catch(e){return Response.json({error:e.message||"Erreur Sentinel-1."},{status:500,headers:cors});}
 }

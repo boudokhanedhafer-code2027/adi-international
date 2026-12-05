@@ -1,0 +1,33 @@
+name: ADI WATER LEAK FINDER - V8.13 spatial tie-point audit
+on:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-spatial-tiepoint-audit.py"
+      - ".github/workflows/water-leak-v813-spatial-tiepoint-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  spatial-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install diagnostics libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio numpy opencv-python-headless
+      - name: Run spatial tie-point audit
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python tests/water-leak-v813-spatial-tiepoint-audit.py
+      - name: Upload spatial audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-spatial-tiepoint-audit
+          path: v813-spatial-tiepoint-report.json
+          if-no-files-found: warn

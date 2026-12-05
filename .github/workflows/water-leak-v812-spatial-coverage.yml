@@ -1,0 +1,267 @@
+name: ADI WATER LEAK FINDER - V8.12 Full Pilot Coverage and Coordinate Offset
+
+on:
+  push:
+    branches:
+      - water-leak-v8.12-safety
+    paths:
+      - ".github/workflows/water-leak-v812-spatial-coverage.yml"
+  pull_request:
+    branches:
+      - cloudflare-water-leak-safety
+    paths:
+      - ".github/workflows/water-leak-v812-spatial-coverage.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pilot-spatial-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Inspect full Abobo footprint, NoData masks and coordinate offsets
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python -m pip install --quiet rasterio requests numpy
+          python <<'PY'
+          import json, math
+          import numpy as np
+          import requests
+          from requests.adapters import HTTPAdapter
+          from urllib3.util.retry import Retry
+          import rasterio
+          from rasterio.features import geometry_mask, geometry_window
+          from rasterio.warp import transform_geom, transform
+          from rasterio.windows import transform as window_transform
+          from rasterio.errors import WindowError
+
+          BBOX = [-4.10, 5.37, -3.95, 5.50]
+          START = "2026-11-01T00:00:00Z"
+          END = "2026-12-01T23:59:59Z"
+          POINTS = [
+              ("centre", -4.025, 5.435),
+              ("sud-ouest", -4.085, 5.383),
+              ("sud-est", -3.965, 5.383),
+              ("nord-ouest", -4.085, 5.487),
+              ("nord-est", -3.965, 5.487),
+          ]
+
+          retry = Retry(total=6, connect=6, read=6, status=6, backoff_factor=2,
+                        status_forcelist=(429, 500, 502, 503, 504),
+                        allowed_methods=frozenset(["GET", "POST"]),
+                        respect_retry_after_header=True)
+          session = requests.Session()
+          session.mount("https://", HTTPAdapter(max_retries=retry))
+          search = session.post(
+              "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+              json={
+                  "collections": ["sentinel-1-rtc"],
+                  "bbox": BBOX,
+                  "datetime": START + "/" + END,
+                  "limit": 20,
+                  "sortby": [{"field": "properties.datetime", "direction": "desc"}],
+              },
+              timeout=60,
+          )
+          print("STAC HTTP:", search.status_code)
+          search.raise_for_status()
+          features = search.json().get("features", [])
+          scene = next((f for f in features if f.get("assets", {}).get("vv", {}).get("href")
+                        and f.get("assets", {}).get("vh", {}).get("href")), None)
+          if not scene:
+              raise RuntimeError("Aucune acquisition avec VV et VH n'est disponible pour l'emprise/période.")
+
+          def sign_asset(raw_href):
+              clean = raw_href.split("?", 1)[0]
+              parsed = requests.utils.urlparse(clean)
+              if not parsed.hostname or not parsed.hostname.lower().endswith(".blob.core.windows.net"):
+                  return raw_href
+              sign_url = "https://planetarycomputer.microsoft.com/api/sas/v1/sign"
+              try:
+                  signed_response = session.get(sign_url, params={"href": clean}, timeout=30)
+                  print("Per-asset SAS signing HTTP:", signed_response.status_code)
+                  if signed_response.ok:
+                      signed_href = signed_response.json().get("href")
+                      if signed_href:
+                          signed_host = requests.utils.urlparse(signed_href).hostname
+                          if signed_host and signed_host.lower() == parsed.hostname.lower() and signed_href.startswith("https://"):
+                              print("SAS signing method: direct per-asset signing")
+                              return signed_href
+              except requests.RequestException as exc:
+                  print("Direct per-asset signing unavailable; trying collection token:", str(exc))
+              token_response = session.get(
+                  "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",
+                  timeout=30
+              )
+              print("Collection SAS token HTTP:", token_response.status_code)
+              token_response.raise_for_status()
+              token = token_response.json().get("token")
+              if not token:
+                  raise RuntimeError("Direct signing and collection SAS token both unavailable.")
+              print("SAS signing method: collection token fallback")
+              return clean + "?" + token.lstrip("?")
+          # Transform the complete WGS84 pilot polygon to each raster's native CRS.
+          wgs84_polygon = {
+              "type": "Polygon",
+              "coordinates": [[
+                  [BBOX[0], BBOX[1]], [BBOX[2], BBOX[1]],
+                  [BBOX[2], BBOX[3]], [BBOX[0], BBOX[3]],
+                  [BBOX[0], BBOX[1]],
+              ]],
+          }
+
+          summaries = {}
+          valid_masks = {}
+          roi_masks = {}
+          grid_meta = {}
+
+          for key in ("vv", "vh"):
+              raw_href = scene["assets"][key]["href"]
+              href = sign_asset(raw_href)
+
+              with rasterio.Env(
+                  GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                  GDAL_HTTP_MAX_RETRY="2",
+                  GDAL_HTTP_RETRY_DELAY="1",
+                  CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff",
+              ):
+                  with rasterio.open(href) as ds:
+                      if not ds.crs:
+                          raise RuntimeError(key.upper() + ": CRS absent.")
+                      geom = transform_geom("EPSG:4326", ds.crs, wgs84_polygon, precision=-1)
+                      try:
+                          win = geometry_window(ds, [geom], boundless=True)
+                      except WindowError:
+                          raise RuntimeError(key.upper() + ": emprise pilote sans intersection raster.")
+
+                      roi = geometry_mask(
+                          [geom], out_shape=(int(win.height), int(win.width)),
+                          transform=window_transform(win, ds.transform), invert=True,
+                      )
+                      raster_polygon = {
+                          "type": "Polygon",
+                          "coordinates": [[
+                              [ds.bounds.left, ds.bounds.bottom],
+                              [ds.bounds.right, ds.bounds.bottom],
+                              [ds.bounds.right, ds.bounds.top],
+                              [ds.bounds.left, ds.bounds.top],
+                              [ds.bounds.left, ds.bounds.bottom],
+                          ]],
+                      }
+                      in_raster = geometry_mask(
+                          [raster_polygon], out_shape=(int(win.height), int(win.width)),
+                          transform=window_transform(win, ds.transform), invert=True,
+                      )
+                      arr = ds.read(1, window=win, masked=True, boundless=True)
+                      data_mask = np.ma.getmaskarray(arr)
+                      finite = np.isfinite(np.asarray(arr.data, dtype="float64"))
+                      valid = roi & in_raster & (~data_mask) & finite
+
+                      roi_count = int(np.count_nonzero(roi))
+                      covered_count = int(np.count_nonzero(roi & in_raster))
+                      valid_count = int(np.count_nonzero(valid))
+                      nodata_count = covered_count - valid_count
+                      outside_count = roi_count - covered_count
+                      if roi_count == 0:
+                          raise RuntimeError("Emprise pilote rasterisée en zéro pixel pour " + key.upper())
+
+                      summaries[key] = {
+                          "roi_pixels": roi_count,
+                          "inside_raster_pixels": covered_count,
+                          "valid_pixels": valid_count,
+                          "nodata_or_masked_inside": nodata_count,
+                          "outside_raster_pixels": outside_count,
+                          "raster_coverage_percent": round(100 * covered_count / roi_count, 4),
+                          "valid_of_roi_percent": round(100 * valid_count / roi_count, 4),
+                          "valid_of_covered_percent": round(100 * valid_count / covered_count, 4) if covered_count else 0,
+                          "nodata_of_covered_percent": round(100 * nodata_count / covered_count, 4) if covered_count else None,
+                      }
+                      valid_masks[key] = valid
+                      roi_masks[key] = roi
+                      t = ds.transform
+                      grid_meta[key] = {
+                          "crs": str(ds.crs),
+                          "width": ds.width,
+                          "height": ds.height,
+                          "transform": [t.a, t.b, t.c, t.d, t.e, t.f],
+                          "bounds": [ds.bounds.left, ds.bounds.bottom, ds.bounds.right, ds.bounds.top],
+                          "nodata": ds.nodata,
+                          "dtype": ds.dtypes[0],
+                      }
+
+                      # Quantify only pixel-grid quantization: input coordinate to selected pixel centre.
+                      # This is NOT a measurement of satellite orbit/geolocation bias.
+                      offsets = []
+                      for label, lon, lat in POINTS:
+                          xs, ys = transform("EPSG:4326", ds.crs, [lon], [lat])
+                          col_f, row_f = (~ds.transform) * (xs[0], ys[0])
+                          col, row = math.floor(col_f), math.floor(row_f)
+                          inside = 0 <= col < ds.width and 0 <= row < ds.height
+                          if inside:
+                              cx, cy = ds.xy(row, col, offset="center")
+                              dx, dy = cx - xs[0], cy - ys[0]
+                              col_res = math.hypot(t.a, t.d)
+                              row_res = math.hypot(t.b, t.e)
+                              pixel_half_diagonal = 0.5 * math.hypot(col_res, row_res)
+                              offset = math.hypot(dx, dy)
+                              offsets.append({
+                                  "point": label,
+                                  "input_wgs84": [lon, lat],
+                                  "pixel": [col, row],
+                                  "pixel_center_offset_native_units": round(offset, 4),
+                                  "dx_native_units": round(dx, 4),
+                                  "dy_native_units": round(dy, 4),
+                                  "max_expected_half_pixel_diagonal": round(pixel_half_diagonal, 4),
+                                  "inside_raster": True,
+                              })
+                              if offset > pixel_half_diagonal + 0.05:
+                                  raise RuntimeError(key.upper() + ": coordinate-to-pixel-centre residual exceeds half-pixel bound at " + label)
+                          else:
+                              offsets.append({
+                                  "point": label, "input_wgs84": [lon, lat],
+                                  "pixel": [col, row], "inside_raster": False,
+                                  "pixel_center_offset_native_units": None,
+                              })
+
+                      summaries[key]["coordinate_pixel_center_offsets"] = offsets
+                      print(key.upper() + " grid:", json.dumps(grid_meta[key]))
+                      print(key.upper() + " FULL PILOT COVERAGE:", json.dumps(summaries[key]))
+
+          # Strictly compare grid metadata and masks on the common pilot window.
+          for field in ("crs", "width", "height", "transform", "bounds", "nodata"):
+              if grid_meta["vv"][field] != grid_meta["vh"][field]:
+                  raise RuntimeError("Décalage de grille VV/VH sur " + field)
+          if valid_masks["vv"].shape != valid_masks["vh"].shape:
+              raise RuntimeError("Masques VV/VH de dimensions différentes.")
+
+          vv_valid = valid_masks["vv"]
+          vh_valid = valid_masks["vh"]
+          roi_mask = roi_masks["vv"]
+          if not np.array_equal(roi_mask, roi_masks["vh"]):
+              raise RuntimeError("Masques de l'emprise VV/VH incompatibles.")
+          both_valid = int(np.count_nonzero(roi_mask & vv_valid & vh_valid))
+          vv_only = int(np.count_nonzero(roi_mask & vv_valid & ~vh_valid))
+          vh_only = int(np.count_nonzero(roi_mask & ~vv_valid & vh_valid))
+          neither = int(np.count_nonzero(roi_mask & ~vv_valid & ~vh_valid))
+          roi_pixels = summaries["vv"]["roi_pixels"]
+          if both_valid + vv_only + vh_only + neither != roi_pixels:
+              raise RuntimeError("Le bilan des pixels VV/VH ne couvre pas exactement l'emprise pilote.")
+          if summaries["vv"]["roi_pixels"] != summaries["vh"]["roi_pixels"]:
+              raise RuntimeError("Masques de l'emprise VV/VH incompatibles.")
+
+          print("VV/VH MASK OVERLAP:", json.dumps({
+              "both_valid_pixels": both_valid,
+              "vv_only_valid_pixels": vv_only,
+              "vh_only_valid_pixels": vh_only,
+              "neither_valid_pixels": neither,
+              "roi_pixels": roi_pixels,
+              "same_valid_mask": vv_only == 0 and vh_only == 0,
+          }))
+          print("ASSERTION PASSED: CRS, dimensions, affine, bounds and NoData metadata are identical.")
+          print("RESULT: full pilot ROI coverage and NoData accounting completed for VV and VH.")
+          print("COORDINATE OFFSET LIMIT: reported offsets are input-coordinate to pixel-centre quantization only.")
+          print("SCIENTIFIC LIMIT: true satellite geolocation/orbit bias requires independent surveyed ground-control points; no constant correction was applied.")
+          print("SAFETY: no leakage classification, quantitative A/B result or GPS leak candidate was generated.")
+          PY

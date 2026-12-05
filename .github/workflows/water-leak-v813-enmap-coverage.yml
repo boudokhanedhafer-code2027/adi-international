@@ -1,0 +1,59 @@
+name: ADI WATER LEAK FINDER - V8.13 EnMAP Abobo Coverage Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-enmap-coverage.py"
+      - ".github/workflows/water-leak-v813-enmap-coverage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  enmap-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout V8.13 working branch only
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v8.13-ab-pair-validation
+      - name: Install audit dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Query official EnMAP L2A STAC catalogue for Abobo
+        id: audit
+        run: python tests/water-leak-v813-enmap-coverage.py | tee enmap-abobo-coverage.log
+      - name: Preserve catalogue result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-enmap-abobo-coverage
+          path: |
+            v813-enmap-abobo-coverage.json
+            enmap-abobo-coverage.log
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Add concise result to workflow summary
+        if: always()
+        run: |
+          if [ -f v813-enmap-abobo-coverage.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d=json.load(open("v813-enmap-abobo-coverage.json",encoding="utf-8"))
+          print("# EnMAP hyperspectral coverage — Abobo")
+          print()
+          print("**Status:**", d.get("status"))
+          print()
+          print("- Collection:", d.get("collection"))
+          print("- Scenes intersecting AOI:", d.get("intersecting_scenes", "not available"))
+          print("- STAC pages read:", d.get("pages_read", "not available"))
+          if d.get("error"): print("- Query error:", d["error"])
+          print()
+          print("Footprint check only. No raster pixels, leak detections, or GPS candidates were generated.")
+          PY
+          else
+            echo "No JSON result was produced; inspect the job log." >> "$GITHUB_STEP_SUMMARY"
+          fi
