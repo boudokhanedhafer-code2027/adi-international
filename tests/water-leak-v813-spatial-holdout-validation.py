@@ -58,8 +58,11 @@ def main():
             valid=np.isfinite(aa)&np.isfinite(bb)&(aa>0)&(bb>0)
             if valid.sum()<5000: raise RuntimeError(pol+": too few valid pixels")
             ia=robust_u8(aa,valid); ib=robust_u8(bb,valid)
+            # Exclude NoData/invalid pixels from feature detection in both dates.
+            # This prevents raster edges and masked gaps from becoming artificial tie points.
+            feature_mask=(valid.astype(np.uint8)*255)
             orb=cv2.ORB_create(nfeatures=16000,scaleFactor=1.2,nlevels=8,edgeThreshold=19,fastThreshold=8)
-            kpa,da=orb.detectAndCompute(ia,None); kpb,db=orb.detectAndCompute(ib,None)
+            kpa,da=orb.detectAndCompute(ia,feature_mask); kpb,db=orb.detectAndCompute(ib,feature_mask)
             if da is None or db is None: raise RuntimeError(pol+": missing descriptors")
             knn=cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da,db,k=2)
             good=[m for pair in knn if len(pair)==2 for m,n in [pair] if m.distance<0.72*n.distance]
