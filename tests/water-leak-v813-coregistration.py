@@ -52,8 +52,8 @@ def get_sas_token(item):
     """Try the collection token route, then the documented storage/container route."""
     attempts=[]
     endpoints=[("collection",TOKEN)]
-    asset=next((v.get("href") for v in item.get("assets",{}).values()
-                if isinstance(v,dict) and v.get("href")),None)
+    vv_asset=item.get("assets",{}).get("vv",{})
+    asset=vv_asset.get("href") if isinstance(vv_asset,dict) else None
     if asset:
         parsed=urlparse(asset)
         host=(parsed.hostname or "")
