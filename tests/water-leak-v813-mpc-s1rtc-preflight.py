@@ -96,7 +96,7 @@ def probe(url):
                          allow_redirects=True, stream=True, timeout=TIMEOUT)
         try:
             prefix = next(r.iter_content(32), b"")
-            magic = prefix[:4] in (b"II*\\x00", b"MM\\x00*")
+            magic = prefix[:4] in (b"II*\x00", b"MM\x00*")
             return {
                 "http_status": r.status_code,
                 "final_host": requests.utils.urlparse(r.url).netloc,
