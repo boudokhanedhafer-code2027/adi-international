@@ -145,24 +145,88 @@ def register(va,vb,valid,meta,pol):
 
 def main():
     print("V8.13 — IMAGE TIE-POINT CO-REGISTRATION — ABOBO")
-    a,b=get_scene(A_ID),get_scene(B_ID)
-    tok=SESSION.get(TOKEN,timeout=45)
-    tok.raise_for_status()
-    token=tok.json().get("token")
-    if not token: raise RuntimeError("Jeton SAS absent après retries")
-    report={"version":"V8.13-image-tiepoint-coregistration","area":"Abobo pilot, Abidjan, Côte d’Ivoire",
-      "acquisitions":[{"id":A_ID,"datetime":a["properties"].get("datetime")},{"id":B_ID,"datetime":b["properties"].get("datetime")}],
-      "results":{},"final_gate_pass":False,"gps_candidates_enabled":False}
-    for pol in ("vv","vh"):
-        va,vb,valid,meta=read_pair(a,b,token,pol)
-        res=register(va,vb,valid,meta,pol);res["raster_metadata"]=meta
-        report["results"][pol]=res
-        print(pol.upper(),json.dumps(res,ensure_ascii=False))
-    report["final_gate_pass"]=all(x.get("gate_pass") is True for x in report["results"].values())
-    report["decision"]="COREGISTRATION_GATE_PASSED_DIAGNOSTIC_ONLY" if report["final_gate_pass"] else "COREGISTRATION_GATE_BLOCKED"
-    report["note"]="Even a passed tie-point diagnostic does not authorize candidate GPS points: radiometric calibration, independent dates/sensors, robust anomaly evidence and field validation remain separate gates."
-    with open(OUT,"w",encoding="utf-8") as f: json.dump(report,f,ensure_ascii=False,indent=2)
-    print("FINAL:",report["decision"])
-    print("GPS_CANDIDATES_ENABLED: false")
+    report={
+      "version":"V8.13-image-tiepoint-coregistration",
+      "area":"Abobo pilot, Abidjan, Côte d’Ivoire",
+      "acquisitions":[
+        {"id":A_ID,"datetime":None},
+        {"id":B_ID,"datetime":None}
+      ],
+      "results":{},
+      "final_gate_pass":False,
+      "gps_candidates_enabled":False,
+      "execution_status":"INCOMPLETE",
+      "stage":"initialization",
+      "failure_class":None,
+      "error":None
+    }
+    stage="STAC acquisition lookup"
+    try:
+        a,b=get_scene(A_ID),get_scene(B_ID)
+        report["acquisitions"][0]["datetime"]=a.get("properties",{}).get("datetime")
+        report["acquisitions"][1]["datetime"]=b.get("properties",{}).get("datetime")
+
+        stage="Sentinel-1 RTC SAS token retrieval"
+        tok=SESSION.get(TOKEN,timeout=45)
+        tok.raise_for_status()
+        token=tok.json().get("token")
+        if not token:
+            raise RuntimeError("Jeton SAS absent après retries")
+
+        for pol in ("vv","vh"):
+            stage=f"Raster reading and common-grid validation ({pol.upper()})"
+            va,vb,valid,meta=read_pair(a,b,token,pol)
+            stage=f"Image tie-point registration ({pol.upper()})"
+            res=register(va,vb,valid,meta,pol)
+            res["raster_metadata"]=meta
+            report["results"][pol]=res
+            print(pol.upper(),json.dumps(res,ensure_ascii=False))
+
+        report["final_gate_pass"]=all(
+            x.get("gate_pass") is True for x in report["results"].values()
+        )
+        report["execution_status"]="COMPLETED"
+        report["decision"]=(
+            "COREGISTRATION_GATE_PASSED_DIAGNOSTIC_ONLY"
+            if report["final_gate_pass"] else "COREGISTRATION_GATE_BLOCKED"
+        )
+        report["stage"]="completed"
+        report["note"]=(
+            "Even a passed tie-point diagnostic does not authorize candidate GPS points: "
+            "radiometric calibration, independent dates/sensors, robust anomaly evidence "
+            "and field validation remain separate gates."
+        )
+    except Exception as exc:
+        report["execution_status"]="INCOMPLETE"
+        report["stage"]=stage
+        report["final_gate_pass"]=False
+        report["gps_candidates_enabled"]=False
+        report["decision"]="DIAGNOSTIC_INCOMPLETE_NO_SCIENTIFIC_CONCLUSION"
+        report["failure_class"]=(
+            "PROVIDER_OR_NETWORK_UNAVAILABLE"
+            if isinstance(exc,requests.exceptions.RequestException)
+            else "PROCESSING_OR_VALIDATION_ERROR"
+        )
+        report["error"]={
+            "type":type(exc).__name__,
+            "message":str(exc)[:1500]
+        }
+        report["note"]=(
+            "No co-registration conclusion can be drawn because execution did not complete. "
+            "This is not a measured geometric failure and does not authorize GPS candidates."
+        )
+        print("DIAGNOSTIC_INCOMPLETE:",json.dumps(report["error"],ensure_ascii=False))
+    finally:
+        report["generated_at_utc"]=datetime.now(timezone.utc).isoformat()
+        report["gps_candidates_enabled"]=False
+        with open(OUT,"w",encoding="utf-8") as f:
+            json.dump(report,f,ensure_ascii=False,indent=2)
+        print("REPORT_WRITTEN:",OUT)
+        print("FINAL:",report.get("decision","DIAGNOSTIC_INCOMPLETE_NO_SCIENTIFIC_CONCLUSION"))
+        print("GPS_CANDIDATES_ENABLED: false")
+
+    if report["execution_status"]!="COMPLETED":
+        sys.exit(2)
+
 if __name__=="__main__":
     main()
