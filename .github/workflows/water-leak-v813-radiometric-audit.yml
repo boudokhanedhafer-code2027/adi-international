@@ -5,6 +5,7 @@ on:
     paths:
       - "tests/water-leak-v813-radiometric-audit.py"
       - ".github/workflows/water-leak-v813-radiometric-audit.yml"
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
