@@ -8,6 +8,8 @@ import cv2
 import numpy as np
 import rasterio
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds, Window
 
@@ -18,8 +20,23 @@ A_ID="S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc"
 B_ID="S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_rtc"
 OUT="v813-coregistration-report.json"
 
+# Microsoft Planetary Computer can briefly return 429/5xx responses.
+# Retry idempotent reads and the read-only STAC search POST; never bypass validation.
+SESSION=requests.Session()
+RETRY=Retry(
+    total=5,
+    connect=5,
+    read=3,
+    status=5,
+    backoff_factor=2,
+    status_forcelist=(429,500,502,503,504),
+    allowed_methods=frozenset(("GET","POST")),
+    respect_retry_after_header=True,
+)
+SESSION.mount("https://",HTTPAdapter(max_retries=RETRY))
+
 def get_scene(item_id):
-    r=requests.post(STAC,json={"collections":["sentinel-1-rtc"],"bbox":BBOX,
+    r=SESSION.post(STAC,json={"collections":["sentinel-1-rtc"],"bbox":BBOX,
         "datetime":"2026-11-01T00:00:00Z/2026-12-01T23:59:59Z","limit":100},timeout=90)
     r.raise_for_status()
     for f in r.json().get("features",[]):
@@ -49,12 +66,10 @@ def read_pair(a,b,token,pol):
             c0=max(0,cs,int(math.floor(wa.col_off))); r0=max(0,rs,int(math.floor(wa.row_off)))
             c1=min(da.width,cs+db.width,int(math.ceil(wa.col_off+wa.width)))
             r1=min(da.height,rs+db.height,int(math.ceil(wa.row_off+wa.height)))
-            # Limit feature analysis to a deterministic max dimension while retaining same grid.
             width,height=c1-c0,r1-r0
             if width<64 or height<64: raise RuntimeError(pol+": fenêtre commune trop petite")
-            scale=1.0  # Native-resolution diagnostic; do not downsample tie-point measurements.
+            scale=1.0
             ow,oh=max(64,int(width*scale)),max(64,int(height*scale))
-            # Resample each acquisition onto the same pixel-index footprint.
             arr_a=da.read(1,window=Window(c0,r0,width,height),out_shape=(oh,ow),resampling=rasterio.enums.Resampling.average,masked=True)
             arr_b=db.read(1,window=Window(c0-cs,r0-rs,width,height),out_shape=(oh,ow),resampling=rasterio.enums.Resampling.average,masked=True)
             va=np.asarray(arr_a.filled(np.nan),dtype=np.float32)
@@ -67,7 +82,6 @@ def read_pair(a,b,token,pol):
                 "A_tags":da.tags(1),"B_tags":db.tags(1)}
 
 def to_u8(arr,valid):
-    # Robust log-intensity stretch; independent stretches are used only for feature extraction.
     z=np.log1p(np.maximum(arr,0))
     vals=z[valid]
     lo,hi=np.percentile(vals,[2,98])
@@ -84,7 +98,6 @@ def register(va,vb,valid,meta,pol):
                 "valid_fraction":meta["valid_fraction"],
                 "interpretation":"Insufficient common valid raster coverage; no feature matching performed."}
     ia,ib=to_u8(va,valid),to_u8(vb,valid)
-    # Suppress broad radiometric gradients; features should represent spatial structure.
     ia=cv2.GaussianBlur(ia,(3,3),0.7)
     ib=cv2.GaussianBlur(ib,(3,3),0.7)
     orb=cv2.ORB_create(nfeatures=12000,scaleFactor=1.2,nlevels=8,edgeThreshold=19,fastThreshold=10)
@@ -113,7 +126,7 @@ def register(va,vb,valid,meta,pol):
     residual=np.linalg.norm(pred-actual,axis=1)[mask]
     h,w=ia.shape
     pts=src.reshape(-1,2)[mask]
-    cells=set((min(3,int(y/(h/4))),min(3,int(x/(w/4)))) for x,y in pts)
+    cells=set((min(3,int(y/(h/4))),min(3,int(x/(w/4))) for x,y in pts)
     rmse=float(np.sqrt(np.mean(residual**2))) if len(residual) else None
     median=float(np.median(residual)) if len(residual) else None
     shift=[float(M[0,2]),float(M[1,2])]
@@ -133,8 +146,10 @@ def register(va,vb,valid,meta,pol):
 def main():
     print("V8.13 — IMAGE TIE-POINT CO-REGISTRATION — ABOBO")
     a,b=get_scene(A_ID),get_scene(B_ID)
-    tok=requests.get(TOKEN,timeout=45);tok.raise_for_status();token=tok.json().get("token")
-    if not token: raise RuntimeError("Jeton SAS absent")
+    tok=SESSION.get(TOKEN,timeout=45)
+    tok.raise_for_status()
+    token=tok.json().get("token")
+    if not token: raise RuntimeError("Jeton SAS absent après retries")
     report={"version":"V8.13-image-tiepoint-coregistration","area":"Abobo pilot, Abidjan, Côte d’Ivoire",
       "acquisitions":[{"id":A_ID,"datetime":a["properties"].get("datetime")},{"id":B_ID,"datetime":b["properties"].get("datetime")}],
       "results":{},"final_gate_pass":False,"gps_candidates_enabled":False}
