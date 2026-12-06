@@ -126,7 +126,7 @@ def register(va,vb,valid,meta,pol):
     residual=np.linalg.norm(pred-actual,axis=1)[mask]
     h,w=ia.shape
     pts=src.reshape(-1,2)[mask]
-    cells=set((min(3,int(y/(h/4))),min(3,int(x/(w/4))) for x,y in pts)
+    cells={(min(3,int(y/(h/4))),min(3,int(x/(w/4)))) for x,y in pts}
     rmse=float(np.sqrt(np.mean(residual**2))) if len(residual) else None
     median=float(np.median(residual)) if len(residual) else None
     shift=[float(M[0,2]),float(M[1,2])]
