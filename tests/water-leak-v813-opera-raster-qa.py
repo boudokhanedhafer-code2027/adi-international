@@ -18,6 +18,7 @@ report = {
     "burst_id": BURST,
     "dates": DATES,
     "download_full_files": False,
+    "earthdata_auth_configured": bool(os.path.exists(os.path.expanduser("~/.netrc"))),
     "resampling_performed": False,
     "rasters": [],
     "pair_checks": [],
@@ -33,7 +34,9 @@ def make_stem(day):
 
 def inspect_asset(url, role, day):
     row = {"date": day, "role": role, "url": url}
-    response = requests.get(url, headers={**HEADERS, "Range": "bytes=0-0"}, stream=True, timeout=90)
+    session = requests.Session()
+    session.trust_env = True
+    response = session.get(url, headers={**HEADERS, "Range": "bytes=0-0"}, stream=True, timeout=90)
     row["http_status"] = response.status_code
     row["content_type"] = response.headers.get("Content-Type")
     row["content_range"] = response.headers.get("Content-Range")
@@ -41,7 +44,7 @@ def inspect_asset(url, role, day):
     response.close()
     if response.status_code not in (200, 206):
         row["access"] = "FAILED"
-        row["error"] = "HTTP response did not permit raster access"
+        row["error"] = ("Earthdata Login / ASF authorization required" if response.status_code == 401 else "HTTP response did not permit raster access")
         return row
     try:
         # GDAL performs HTTP range reads against the cloud-hosted GeoTIFF.
@@ -116,6 +119,8 @@ def main():
         if all_pairs and all_grids else
         "OPERA_RASTER_ACCESS_OR_GRID_MISMATCH_REQUIRES_DIAGNOSTIC_REVIEW"
     )
+    if opened == 0 and any(x.get("http_status") == 401 for x in report["rasters"]):
+        report["decision"] = "EARTHDATA_LOGIN_AND_ASF_APP_AUTHORIZATION_REQUIRED"
     return 0 if opened == 6 else 1
 
 if __name__ == "__main__":
