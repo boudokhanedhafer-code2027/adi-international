@@ -23,6 +23,19 @@ jobs:
           python-version: "3.11"
       - name: Install raster QA libraries
         run: python -m pip install --disable-pip-version-check requests rasterio
+      - name: Configure Earthdata Login credentials when repository secrets are available
+        env:
+          EDL_USERNAME: \${{ secrets.EARTHDATA_USERNAME }}
+          EDL_PASSWORD: \${{ secrets.EARTHDATA_PASSWORD }}
+        run: |
+          if [ -n "$EDL_USERNAME" ] && [ -n "$EDL_PASSWORD" ]; then
+            umask 077
+            printf 'machine urs.earthdata.nasa.gov login %s password %s\nmachine cumulus.asf.earthdatacloud.nasa.gov login %s password %s\n' "$EDL_USERNAME" "$EDL_PASSWORD" "$EDL_USERNAME" "$EDL_PASSWORD" > "$HOME/.netrc"
+            chmod 600 "$HOME/.netrc"
+            echo "Earthdata credentials configured (values hidden)."
+          else
+            echo "Earthdata secrets not configured; authenticated raster reads will report HTTP 401."
+          fi
       - name: Open OPERA VV VH and mask rasters from ASF cloud storage
         run: python tests/water-leak-v813-opera-raster-qa.py
       - name: Upload OPERA raster QA report
