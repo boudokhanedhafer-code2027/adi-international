@@ -1,0 +1,33 @@
+name: ADI WATER LEAK FINDER - V8.13 Copernicus GRD raster preflight
+
+on:
+  push:
+    branches: [water-leak-v8.13-ab-pair-validation]
+    paths:
+      - "tests/water-leak-v813-copernicus-grd-raster-preflight.py"
+      - ".github/workflows/water-leak-v813-copernicus-grd-raster-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  grd-raster-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster and HTTP libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio
+      - name: Open real Copernicus GRD VV/VH COG assets and inspect metadata
+        run: python tests/water-leak-v813-copernicus-grd-raster-preflight.py
+      - name: Upload GRD raster preflight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-copernicus-grd-raster-preflight
+          path: v813-copernicus-grd-raster-preflight.json
+          if-no-files-found: warn
