@@ -6,6 +6,11 @@ on:
     paths:
       - "tests/water-leak-v813-copernicus-grd-raster-preflight.py"
       - ".github/workflows/water-leak-v813-copernicus-grd-raster-preflight.yml"
+  pull_request:
+    branches: [cloudflare-water-leak-safety]
+    paths:
+      - "tests/water-leak-v813-copernicus-grd-raster-preflight.py"
+      - ".github/workflows/water-leak-v813-copernicus-grd-raster-preflight.yml"
   workflow_dispatch:
 
 permissions:
