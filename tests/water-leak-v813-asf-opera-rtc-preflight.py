@@ -67,7 +67,13 @@ def main():
         if features is None:
             features = payload.get("results", payload.get("data", []))
     elif isinstance(payload, list):
-        features = payload
+        # ASF Search API may return a list of result pages/batches.
+        features = []
+        for batch in payload:
+            if isinstance(batch, list):
+                features.extend(batch)
+            else:
+                features.append(batch)
     else:
         features = []
 
@@ -80,10 +86,11 @@ def main():
     compact = []
     for item in features:
         props = item.get("properties", item) if isinstance(item, dict) else {}
+        opera = props.get("opera", {}) if isinstance(props, dict) else {}
         name = (
-            props.get("fileID") or props.get("granuleName") or
-            props.get("sceneName") or props.get("productName") or
-            props.get("name") or ""
+            props.get("fileName") or props.get("fileID") or
+            props.get("granuleName") or props.get("sceneName") or
+            props.get("productName") or props.get("name") or ""
         )
         start_time = (
             props.get("startTime") or props.get("start_time") or
@@ -95,17 +102,33 @@ def main():
             "name": name,
             "start_time": start_time,
             "stop_time": props.get("stopTime") or props.get("stop_time"),
-            "platform": props.get("platform"),
+            "platform": props.get("platform") or props.get("missionName"),
             "flight_direction": props.get("flightDirection") or props.get("flight_direction"),
             "relative_orbit": props.get("relativeOrbit") or props.get("relative_orbit"),
             "polarization": props.get("polarization"),
-            "processing_level": props.get("processingLevel") or props.get("processing_level"),
-            "url": props.get("url"),
+            "burst_id": opera.get("operaBurstID"),
+            "group_id": props.get("groupID"),
+            "processing_level": props.get("processingLevel") or props.get("processing_level") or props.get("dataset"),
+            "url": props.get("downloadUrl") or props.get("url"),
+            "vv_url": next((u for u in opera.get("additionalUrls", []) if str(u).endswith("_VV.tif")), None),
+            "vh_url": next((u for u in opera.get("additionalUrls", []) if str(u).endswith("_VH.tif")), None),
+            "mask_url": next((u for u in opera.get("additionalUrls", []) if str(u).endswith("_mask.tif")), None),
             "geometry": item.get("geometry") if isinstance(item, dict) else None,
         })
 
     report["results_by_acquisition_date"] = dict(sorted(counts.items()))
     report["results"] = compact
+    groups = {}
+    for row in compact:
+        key = (row.get("burst_id"), row.get("platform"), row.get("flight_direction"),
+               row.get("relative_orbit"), tuple(row.get("polarization") or []))
+        if all(key[:4]):
+            groups.setdefault("|".join(map(str, key)), []).append(row)
+    report["repeat_burst_groups"] = [
+        {"group_key": key, "count": len(rows),
+         "acquisitions": [{"name": r["name"], "start_time": r["start_time"]} for r in rows]}
+        for key, rows in groups.items() if len(rows) >= 2
+    ]
     report["decision"] = (
         "ASF_OPERA_RTC_ITEMS_FOUND_METADATA_ONLY_NEXT_STEP_DOWNLOAD_AND_RASTER_QA"
         if compact else
