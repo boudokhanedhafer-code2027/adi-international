@@ -75,7 +75,7 @@ def read_pair(a,b,token,pol):
             va=np.asarray(arr_a.filled(np.nan),dtype=np.float32)
             vb=np.asarray(arr_b.filled(np.nan),dtype=np.float32)
             valid=np.isfinite(va)&np.isfinite(vb)&(va>=0)&(vb>=0)
-            return va,vb,valid,{"crs":str(da.crs),"native_pixel_shift_B_to_A":[cs,rs],
+            return va,vb,valid,{"crs":str(da.crs),"B_origin_offset_in_A_pixel_coordinates":[cs,rs],
                 "window_native_pixels":[width,height],"analysis_pixels":[ow,oh],
                 "downsample_factor":round(width/ow,5),"valid_fraction":round(float(valid.mean()),6),
                 "A_units":list(da.units) if da.units else None,"B_units":list(db.units) if db.units else None,
@@ -136,7 +136,7 @@ def register(va,vb,valid,meta,pol):
         "residual_p90_pixels":round(float(np.percentile(residual,90)),5) if len(residual) else None,
         "residual_p95_pixels":round(float(np.percentile(residual,95)),5) if len(residual) else None,
         "median_residual_pixels":round(median,5) if median is not None else None,
-        "estimated_residual_translation_pixels_B_to_A": [round(x,5) for x in shift],
+        "estimated_residual_translation_pixels_A_to_B": [round(x,5) for x in shift],
         "estimated_rotation_degrees":round(math.degrees(math.atan2(M[1,0],M[0,0])),5),
         "spatial_grid_4x4_cells_with_inliers":len(cells),"spatial_grid_cells":[list(x) for x in sorted(cells)],
         "gate_pass":bool(inlier_count>=30 and ratio>=0.25 and rmse is not None and rmse<=0.5 and float(np.percentile(residual,95))<=1.0 and len(cells)>=8),
