@@ -77,9 +77,9 @@ def main():
             href=asset["href"]
             check={"href_present":True,"type":asset.get("type"),"roles":asset.get("roles")}
             try:
-                with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
-                    GDAL_HTTP_MAX_RETRY="2",GDAL_HTTP_RETRY_DELAY="1",
-                    CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff"):
+                with rasterio.Env(AWS_NO_SIGN_REQUEST="YES",AWS_VIRTUAL_HOSTING="FALSE",
+                    GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MAX_RETRY="2",
+                    GDAL_HTTP_RETRY_DELAY="1",CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff"):
                     with rasterio.open(href) as ds:
                         check.update({"status":"OPENED","driver":ds.driver,"crs":str(ds.crs),
                           "width":ds.width,"height":ds.height,"count":ds.count,
