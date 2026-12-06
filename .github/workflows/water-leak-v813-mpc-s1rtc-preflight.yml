@@ -1,0 +1,34 @@
+name: ADI WATER LEAK FINDER - V8.13 Planetary Computer Sentinel-1 RTC preflight
+
+on:
+  push:
+    branches:
+      - water-leak-v8.13-mpc-s1rtc-preflight
+    paths:
+      - "tests/water-leak-v813-mpc-s1rtc-preflight.py"
+      - ".github/workflows/water-leak-v813-mpc-s1rtc-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mpc-s1rtc-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only STAC and raster dependencies
+        run: python -m pip install --disable-pip-version-check requests numpy rasterio pystac-client planetary-computer
+      - name: Search Abobo and preflight Sentinel-1 RTC assets
+        run: python tests/water-leak-v813-mpc-s1rtc-preflight.py
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-mpc-sentinel1-rtc-abobo-preflight
+          path: v813-mpc-sentinel1-rtc-abobo-preflight.json
+          if-no-files-found: warn
