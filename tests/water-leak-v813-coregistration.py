@@ -4,6 +4,7 @@ This is a quality gate only: it never classifies leaks or creates GPS candidates
 """
 import json, math, os, sys
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 import cv2
 import numpy as np
 import rasterio
@@ -46,6 +47,40 @@ def get_scene(item_id):
 def signed(href,token):
     clean=href.split("?",1)[0]
     return clean+"?"+token if ".blob.core.windows.net/" in clean else href
+
+def get_sas_token(item):
+    """Try the collection token route, then the documented storage/container route."""
+    attempts=[]
+    endpoints=[("collection",TOKEN)]
+    asset=next((v.get("href") for v in item.get("assets",{}).values()
+                if isinstance(v,dict) and v.get("href")),None)
+    if asset:
+        parsed=urlparse(asset)
+        host=(parsed.hostname or "")
+        parts=[p for p in parsed.path.split("/") if p]
+        if host.endswith(".blob.core.windows.net") and len(parts)>=2:
+            account=host.split(".",1)[0]
+            container=parts[0]
+            endpoints.append(("storage_account_container",
+                f"https://planetarycomputer.microsoft.com/api/sas/v1/token/{account}/{container}"))
+    for method,endpoint in endpoints:
+        try:
+            response=SESSION.get(endpoint,timeout=45)
+            response.raise_for_status()
+            token=response.json().get("token")
+            if token:
+                return token,{"method":method,"attempts":attempts+[{"method":method,"http_status":response.status_code}]}
+            attempts.append({"method":method,"http_status":response.status_code,
+                             "error":"Réponse sans champ token"})
+        except requests.exceptions.RequestException as exc:
+            attempts.append({"method":method,"error_type":type(exc).__name__,
+                             "error":str(exc)[:500]})
+        except (ValueError,AttributeError) as exc:
+            attempts.append({"method":method,"error_type":type(exc).__name__,
+                             "error":str(exc)[:300]})
+    raise requests.exceptions.RequestException(
+        "Échec des routes SAS Planetary Computer; détails: "+json.dumps(attempts,ensure_ascii=False)
+    )
 
 def read_pair(a,b,token,pol):
     ha=signed(a["assets"][pol]["href"],token)
@@ -167,11 +202,13 @@ def main():
         report["acquisitions"][1]["datetime"]=b.get("properties",{}).get("datetime")
 
         stage="Sentinel-1 RTC SAS token retrieval"
-        tok=SESSION.get(TOKEN,timeout=45)
-        tok.raise_for_status()
-        token=tok.json().get("token")
-        if not token:
-            raise RuntimeError("Jeton SAS absent après retries")
+        token,access_diag=get_sas_token(a)
+        report["data_access"]={
+            "provider":"Microsoft Planetary Computer",
+            "token_method":access_diag["method"],
+            "attempts":access_diag["attempts"],
+            "note":"Aucune donnée n'est considérée valide avant lecture raster et contrôles."
+        }
 
         for pol in ("vv","vh"):
             stage=f"Raster reading and common-grid validation ({pol.upper()})"
