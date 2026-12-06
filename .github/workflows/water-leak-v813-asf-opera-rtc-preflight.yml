@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - water-leak-v8.13-ab-pair-validation
+      - water-leak-v8.13-asf-parser-fix
     paths:
       - "tests/water-leak-v813-asf-opera-rtc-preflight.py"
       - ".github/workflows/water-leak-v813-asf-opera-rtc-preflight.yml"
