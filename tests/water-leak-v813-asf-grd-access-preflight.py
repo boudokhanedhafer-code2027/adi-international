@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Bounded ASF/Earthdata access check for two known Sentinel-1 GRD products.
+"""Bounded ASF/Earthdata product-file validation for two Sentinel-1 GRD scenes.
 
-Uses ASF's supported ASFSession + Earthdata Login authentication and a
-one-byte HTTP Range request. Never downloads a complete scene.
+Authenticates with ASFSession, requests only bytes 0-3, and validates the ZIP
+signature. It never downloads a complete scene.
 """
 import json
 import os
@@ -16,6 +16,7 @@ TARGETS = [
     "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_6463",
 ]
 OUT = "v813-asf-grd-access-preflight.json"
+ZIP_SIGNATURES = (b"PK\\x03\\x04", b"PK\\x05\\x06", b"PK\\x07\\x08")
 
 
 def safe_host(url):
@@ -36,14 +37,14 @@ def product_properties(product):
 
 def main():
     report = {
-        "version": "V8.13-ASF-GRD-authenticated-range-access-1.1",
+        "version": "V8.13-ASF-GRD-authenticated-file-signature-1.2",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "provider": "Alaska Satellite Facility (ASF)",
         "authentication_method": "ASFSession with GitHub Actions Earthdata Login secrets",
-        "probe": "GET Range bytes=0-0; response stream closed without reading full product",
+        "probe": "GET Range bytes=0-3; read at most four bytes; verify ZIP signature; close response",
         "targets": [],
         "credentials_configured": bool(os.getenv("EARTHDATA_USERNAME") and os.getenv("EARTHDATA_PASSWORD")),
-        "downloaded_full_products": False,
+        "full_product_downloaded": False,
         "raster_opened": False,
         "radiometric_calibration_validated": False,
         "coregistration_performed": False,
@@ -66,15 +67,17 @@ def main():
             "content_type": None,
             "content_length": None,
             "content_range": None,
+            "content_disposition": None,
             "final_host": None,
             "redirect_count": None,
+            "first_four_bytes_hex": None,
+            "zip_signature_valid": False,
             "access_result": "NOT_TESTED",
             "error_type": None,
             "error_message": None,
         }
         try:
-            results = asf.granule_search([granule])
-            matches = list(results)
+            matches = list(asf.granule_search([granule]))
             row["catalogue_match"] = bool(matches)
             if not matches:
                 row["access_result"] = "GRANULE_NOT_FOUND_IN_AUTHENTICATED_LOOKUP"
@@ -90,7 +93,7 @@ def main():
             row["request_attempted"] = True
             response = session.get(
                 url,
-                headers={"Range": "bytes=0-0", "Accept-Encoding": "identity"},
+                headers={"Range": "bytes=0-3", "Accept-Encoding": "identity"},
                 stream=True,
                 allow_redirects=True,
                 timeout=(30, 90),
@@ -100,12 +103,20 @@ def main():
                 row["content_type"] = response.headers.get("Content-Type")
                 row["content_length"] = response.headers.get("Content-Length")
                 row["content_range"] = response.headers.get("Content-Range")
+                row["content_disposition"] = response.headers.get("Content-Disposition")
                 row["final_host"] = safe_host(response.url)
                 row["redirect_count"] = len(response.history)
-                if response.status_code == 206 and row["content_range"]:
-                    row["access_result"] = "ACCESS_CONFIRMED_HTTP_RANGE_206"
+                if response.status_code == 206:
+                    first_four = next(response.iter_content(chunk_size=4), b"")
+                    row["first_four_bytes_hex"] = first_four[:4].hex()
+                    row["zip_signature_valid"] = first_four[:4] in ZIP_SIGNATURES
+                    row["access_result"] = (
+                        "GRD_ZIP_SIGNATURE_CONFIRMED"
+                        if row["zip_signature_valid"] else
+                        "HTTP_RANGE_REACHED_BUT_NOT_A_ZIP_PRODUCT"
+                    )
                 elif response.status_code == 200:
-                    row["access_result"] = "ACCESS_CONFIRMED_HTTP_200_RANGE_IGNORED_NO_BODY_READ"
+                    row["access_result"] = "RANGE_IGNORED_NO_FILE_SIGNATURE_CHECKED"
                 elif response.status_code in (401, 403):
                     row["access_result"] = "AUTHORIZATION_DENIED"
                 else:
@@ -118,18 +129,13 @@ def main():
             row["error_message"] = str(exc)[:500]
         report["targets"].append(row)
 
-    successful = sum(
-        t["access_result"] in (
-            "ACCESS_CONFIRMED_HTTP_RANGE_206",
-            "ACCESS_CONFIRMED_HTTP_200_RANGE_IGNORED_NO_BODY_READ",
-        ) for t in report["targets"]
-    )
-    report["successful_access_checks"] = successful
+    successful = sum(t["zip_signature_valid"] for t in report["targets"])
+    report["successful_zip_signature_checks"] = successful
     report["decision"] = (
-        "BOTH_GRD_PRODUCTS_ACCESSIBLE_NO_FULL_DOWNLOAD_PERFORMED"
+        "BOTH_GRD_ZIP_PRODUCTS_ACCESSIBLE"
         if successful == len(TARGETS) else
-        "PARTIAL_GRD_ACCESS_CHECK" if successful else
-        "GRD_ACCESS_NOT_CONFIRMED"
+        "PARTIAL_GRD_ZIP_ACCESS" if successful else
+        "GRD_PRODUCT_FILE_NOT_CONFIRMED_XML_OR_OTHER_ENDPOINT_RETURNED"
     )
     return report
 
@@ -139,5 +145,5 @@ if __name__ == "__main__":
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    if result["decision"] in ("BLOCKED_EARTHDATA_GITHUB_SECRETS_MISSING", "GRD_ACCESS_NOT_CONFIRMED"):
+    if result["decision"] != "BOTH_GRD_ZIP_PRODUCTS_ACCESSIBLE":
         raise SystemExit(1)
