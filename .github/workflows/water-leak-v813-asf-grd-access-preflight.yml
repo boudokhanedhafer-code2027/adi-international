@@ -1,4 +1,4 @@
-# V8.13 diagnostic revision: captures bounded XML error details; never downloads full GRD scenes.
+# V8.13 archive probe revision: tests current metadata-to-GRD URL mapping; never downloads full scenes.
 name: ADI WATER LEAK FINDER - V8.13 ASF GRD authenticated access preflight
 
 on:
