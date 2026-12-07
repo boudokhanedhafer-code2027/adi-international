@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""V8.13 independent Sentinel-1 RTC radiometric metadata and value QA.
+
+Read-only diagnostic. It does not recalibrate data, detect leaks, infer buried
+assets, create GPS candidates, publish, or modify ADI INTERNATIONAL.
+"""
+from __future__ import annotations
+import json, math, os, sys
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+import numpy as np
+import rasterio
+import requests
+from rasterio.warp import transform_bounds
+from rasterio.windows import from_bounds
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+ROOT = "https://planetarycomputer.microsoft.com/api/stac/v1"
+COLLECTION = "sentinel-1-rtc"
+BBOX = [-4.10, 5.37, -3.95, 5.50]
+ITEMS = [
+    "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+    "S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_rtc",
+]
+OUT = Path(os.environ.get("ADI_REPORT_PATH", "v813-radiometric-qa-report.json"))
+SESSION = requests.Session()
+SESSION.mount("https://", HTTPAdapter(max_retries=Retry(
+    total=4, connect=4, read=3, status=4, backoff_factor=1.2,
+    status_forcelist=(429,500,502,503,504), allowed_methods=frozenset(["GET"]),
+    respect_retry_after_header=True)))
+
+def get_item(item_id):
+    r=SESSION.get(f"{ROOT}/collections/{COLLECTION}/items/{item_id}",timeout=(20,90))
+    r.raise_for_status()
+    return r.json()
+
+def get_token():
+    r=SESSION.get("https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",timeout=(15,45))
+    r.raise_for_status()
+    token=r.json().get("token")
+    if not token: raise RuntimeError("Microsoft Planetary Computer returned no SAS token")
+    return token
+
+def sign_href(href,token):
+    clean=href.split("?",1)[0]
+    return clean+"?"+token.lstrip("?&") if ".blob.core.windows.net/" in clean else href
+
+def stats(values):
+    x=np.asarray(values,dtype="float64")
+    x=x[np.isfinite(x)]
+    if not x.size: return {"valid_pixels":0}
+    q=np.percentile(x,[1,5,25,50,75,95,99])
+    return {"valid_pixels":int(x.size),"min":float(x.min()),"p01":float(q[0]),
+      "p05":float(q[1]),"p25":float(q[2]),"median":float(q[3]),
+      "p75":float(q[4]),"p95":float(q[5]),"p99":float(q[6]),"max":float(x.max()),
+      "mean":float(x.mean()),"std":float(x.std()),
+      "negative_fraction":float(np.mean(x<0)),"zero_fraction":float(np.mean(x==0))}
+
+def inspect_asset(item,token,pol):
+    asset=item.get("assets",{}).get(pol)
+    if not asset: raise RuntimeError(f"STAC asset {pol} absent")
+    href=sign_href(asset["href"],token)
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                      GDAL_HTTP_MAX_RETRY="3",GDAL_HTTP_RETRY_DELAY="1"):
+      with rasterio.open(href) as ds:
+        if ds.crs is None: raise RuntimeError("Raster CRS missing")
+        bounds=transform_bounds("EPSG:4326",ds.crs,*BBOX,densify_pts=21)
+        win=from_bounds(*bounds,transform=ds.transform)
+        c0=max(0,math.floor(win.col_off)); r0=max(0,math.floor(win.row_off))
+        c1=min(ds.width,math.ceil(win.col_off+win.width)); r1=min(ds.height,math.ceil(win.row_off+win.height))
+        if c1<=c0 or r1<=r0: raise RuntimeError("AOI does not intersect raster")
+        arr=ds.read(1,window=((r0,r1),(c0,c1)),masked=True)
+        raw=np.asarray(arr.filled(np.nan),dtype="float64")
+        finite=np.isfinite(raw)
+        if ds.nodata is not None: finite &= raw!=ds.nodata
+        scale=float(ds.scales[0]) if ds.scales else 1.0
+        offset=float(ds.offsets[0]) if ds.offsets else 0.0
+        physical=raw[finite]*scale+offset
+        description=asset.get("description")
+        title=asset.get("title")
+        tags=ds.tags(1); dataset_tags=ds.tags()
+        unit=(list(ds.units)[0] if ds.units else None)
+        text_blob=" ".join(str(v or "") for v in (description,title,unit,
+                       tags.get("UNITTYPE"),tags.get("CALIBRATION"),tags.get("PROCESSING_LEVEL")))
+        explicit_coeff=any(k in text_blob.lower() for k in
+                           ("sigma0","sigma nought","gamma0","gamma nought","beta0","beta nought"))
+        return {
+          "asset_key":pol,"title":title,"description":description,"roles":asset.get("roles"),
+          "media_type":asset.get("type"),"asset_extra_fields":{k:v for k,v in asset.items()
+              if k not in ("href","title","description","roles","type")},
+          "raster":{"crs":str(ds.crs),"size":[ds.width,ds.height],"dtype":ds.dtypes[0],
+              "resolution":list(ds.res),"nodata":ds.nodata,"unit":unit,
+              "scale":scale,"offset":offset,"scale_offset_explicit":bool(ds.scales and ds.offsets),
+              "band_tags":tags,"dataset_tags":dataset_tags,
+              "aoi_window":[c0,r0,c1-c0,r1-r0],
+              "aoi_valid_fraction":float(finite.mean()),
+              "raw_dn_stats":stats(raw[finite]),"scaled_value_stats":stats(physical)},
+          "coefficient_convention_explicit":explicit_coeff,
+          "interpretation":"Raster values are descriptive observations only. No independent calibration certificate inferred."
+        }
+
+def main():
+    report={"version":"V8.13-independent-S1-RTC-radiometric-QA-1.0",
+      "generated_at_utc":datetime.now(timezone.utc).isoformat(),
+      "provider":"Microsoft Planetary Computer","collection":COLLECTION,
+      "area":"Abobo pilot, Abidjan, Côte d’Ivoire","aoi_bbox_wgs84":BBOX,
+      "acquisitions":[],"radiometric_calibration":"NOT_VALIDATED",
+      "radiometric_gate_pass":False,"gps_candidates_enabled":False,
+      "decision":"INCOMPLETE_NO_SCIENTIFIC_CONCLUSION"}
+    try:
+      token=get_token()
+      for item_id in ITEMS:
+        item=get_item(item_id); props=item.get("properties",{})
+        row={"id":item_id,"datetime":props.get("datetime"),
+          "platform":props.get("platform"),"instrument_mode":props.get("sar:instrument_mode"),
+          "orbit_state":props.get("sat:orbit_state"),"relative_orbit":props.get("sat:relative_orbit"),
+          "polarizations":props.get("sar:polarizations"),"providers":props.get("providers"),
+          "processing:facility":props.get("processing:facility"),
+          "processing:software":props.get("processing:software"),
+          "processing:version":props.get("processing:version"),
+          "assets":{}}
+        for pol in ("vv","vh"):
+          row["assets"][pol]=inspect_asset(item,token,pol)
+        report["acquisitions"].append(row)
+      # RTC collection membership and value distributions are not, by themselves,
+      # enough to identify a specific calibrated coefficient convention.
+      conventions=[a["coefficient_convention_explicit"]
+        for item in report["acquisitions"] for a in item["assets"].values()]
+      units=[a["raster"]["unit"] for item in report["acquisitions"] for a in item["assets"].values()]
+      report["metadata_checks"]={
+        "all_assets_read":True,
+        "all_coefficient_conventions_explicit":bool(conventions) and all(conventions),
+        "all_units_present":bool(units) and all(u not in (None,"") for u in units),
+        "units_observed":units,
+        "processing_lineage_complete":all(
+          item.get("processing:facility") and item.get("processing:software") and item.get("processing:version")
+          for item in report["acquisitions"]),
+        "note":"An RTC collection label and plausible pixel statistics do not establish whether values are sigma0, gamma0, beta0, linear power or amplitude. Provider processing lineage and coefficient semantics must be explicit."
+      }
+      report["execution_status"]="COMPLETED"
+      report["decision"]="RADIOMETRIC_OBSERVATIONS_CAPTURED_CALIBRATION_UNVERIFIED"
+      report["next_blocker"]="Explicit coefficient convention and processing lineage are not independently certified by this diagnostic."
+    except Exception as exc:
+      report.update({"execution_status":"INCOMPLETE","decision":"RADIOMETRIC_QA_INCOMPLETE",
+        "error":{"type":type(exc).__name__,"message":str(exc)[:1200]}})
+    finally:
+      report["radiometric_calibration"]="NOT_VALIDATED"
+      report["radiometric_gate_pass"]=False
+      report["gps_candidates_enabled"]=False
+      OUT.parent.mkdir(parents=True,exist_ok=True)
+      OUT.write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+      print(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+      print("REPORT_WRITTEN:",OUT)
+      print("RADIOMETRIC_GATE_PASS: false")
+      print("GPS_CANDIDATES_ENABLED: false")
+    return 0 if report["execution_status"]=="COMPLETED" else 2
+
+if __name__=="__main__":
+    sys.exit(main())
