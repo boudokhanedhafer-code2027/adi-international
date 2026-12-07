@@ -1,0 +1,47 @@
+name: ADI WATER LEAK FINDER - V8.13 OPERA RTC raster QA
+
+on:
+  push:
+    branches:
+      - water-leak-v8.13-ab-pair-validation
+    paths:
+      - "tests/water-leak-v813-opera-raster-qa.py"
+      - ".github/workflows/water-leak-v813-opera-raster-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  opera-raster-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster QA libraries
+        run: python -m pip install --disable-pip-version-check requests rasterio asf_search
+      - name: Configure Earthdata Login credentials when repository secrets are available
+        env:
+          EDL_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
+          EDL_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+        run: |
+          if [ -n "$EDL_USERNAME" ] && [ -n "$EDL_PASSWORD" ]; then
+            umask 077
+            printf 'machine urs.earthdata.nasa.gov login %s password %s\nmachine cumulus.asf.earthdatacloud.nasa.gov login %s password %s\n' "$EDL_USERNAME" "$EDL_PASSWORD" "$EDL_USERNAME" "$EDL_PASSWORD" > "$HOME/.netrc"
+            chmod 600 "$HOME/.netrc"
+            echo "Earthdata credentials configured (values hidden)."
+          else
+            echo "Earthdata secrets not configured; authenticated raster reads will report HTTP 401."
+          fi
+      - name: Open OPERA VV VH and mask rasters from ASF cloud storage
+        run: python tests/water-leak-v813-opera-raster-qa.py
+      - name: Upload OPERA raster QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-opera-raster-qa
+          path: v813-opera-raster-qa.json
+          if-no-files-found: warn

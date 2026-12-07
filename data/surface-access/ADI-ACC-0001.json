@@ -1,0 +1,42 @@
+{
+  "id": "ADI-ACC-0001",
+  "project": "ADI WATER LEAK FINDER",
+  "module": "surface_access_prospects",
+  "feature_class": "UNVERIFIED_ACCESS_COVER",
+  "description": "User reports small plastic access hatches/covers associated with valve access near the entrance. Object type and function have not been independently verified.",
+  "material_reported": "plastic",
+  "reported_context": "near the entrance",
+  "source": "user_report",
+  "status": "PROSPECT",
+  "confidence": "unassessed",
+  "geometry": {
+    "type": "geodesic_buffer",
+    "center": {
+      "latitude": 35.629417,
+      "longitude": 10.787255,
+      "crs": "EPSG:4326",
+      "source": "user_supplied_coordinate"
+    },
+    "radius_m": 40,
+    "interpretation": "Search/observation area only; not the measured location of any individual hatch."
+  },
+  "visual_evidence": null,
+  "source_imagery": null,
+  "ground_sample_distance_m": null,
+  "positional_uncertainty_m": "center supplied by user; individual object positions unknown within 40 m radius",
+  "field_verification": "not_checked",
+  "verified_by": null,
+  "verified_at": null,
+  "review_notes": [
+    "This record documents a user-reported observation only.",
+    "No individual hatch coordinates have been inferred or generated.",
+    "Do not treat the plastic covers as confirmed valves or as evidence of a leak.",
+    "Sentinel-1 RTC and Sentinel-2 10 m/20 m products cannot reliably identify individual small covers.",
+    "Keep this record separate from ADI-SUS leak-suspect scoring."
+  ],
+  "automatic_actions": {
+    "create_leak_candidate": false,
+    "create_precise_object_marker": false,
+    "trigger_field_work_order": false
+  }
+}
