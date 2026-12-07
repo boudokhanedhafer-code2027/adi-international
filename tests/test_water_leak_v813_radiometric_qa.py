@@ -47,9 +47,6 @@ class TransformTests(unittest.TestCase):
         self.assertEqual((got["scale"], got["offset"]), (0.2, 4.0))
         self.assertTrue(got["scale_explicit"] and got["offset_explicit"])
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_dimension_tags_match_raster(self):
         got = MODULE.compare_raster_dimensions(25178, 16671,
             {"ColumnCount": "25178", "RowCount": "16671"})
@@ -68,3 +65,6 @@ if __name__ == "__main__":
             {"ColumnCount": "unknown"})
         self.assertIsNone(got["column_count_matches"])
         self.assertIsNone(got["row_count_matches"])
+
+if __name__ == "__main__":
+    unittest.main()
