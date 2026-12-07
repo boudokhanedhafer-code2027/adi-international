@@ -26,6 +26,22 @@ class TransformTests(unittest.TestCase):
         self.assertFalse(got["scale_explicit"])
         self.assertFalse(got["offset_explicit"])
 
+    def test_linear_encoding_is_not_numeric_scale_factor(self):
+        encoding = MODULE.classify_value_encoding(
+            {"Scale": "linear", "SARPixelContent": "intensity", "Polarization": "VV"})
+        transform = MODULE.resolve_value_transform(None, None,
+            {"Scale": "linear", "SARPixelContent": "intensity"}, 1.0, 0.0)
+        self.assertEqual(encoding["value_encoding"], "linear")
+        self.assertEqual(encoding["sar_pixel_content"], "intensity")
+        self.assertEqual(transform["scale"], 1.0)
+        self.assertFalse(transform["scale_explicit"])
+
+    def test_db_encoding_is_reported_without_conversion(self):
+        encoding = MODULE.classify_value_encoding({"Scale": "dB"})
+        self.assertEqual(encoding["value_encoding"], "db")
+        transform = MODULE.resolve_value_transform(None, None, {"Scale": "dB"}, 1.0, 0.0)
+        self.assertFalse(transform["scale_explicit"])
+
     def test_non_identity_rasterio_values_are_preserved(self):
         got = MODULE.resolve_value_transform(None, None, {}, 0.2, 4.0)
         self.assertEqual((got["scale"], got["offset"]), (0.2, 4.0))

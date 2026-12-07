@@ -67,6 +67,20 @@ def _numeric_tag(tags, *names):
                 pass
     return None
 
+def classify_value_encoding(band_tags, dataset_tags=None):
+    """Describe storage encoding without confusing it with a numeric transform."""
+    merged={str(k).lower():v for source in (dataset_tags or {}, band_tags or {})
+            for k,v in source.items()}
+    scale_label=str(merged.get("scale") or "").strip().lower()
+    pixel_content=str(merged.get("sarpixelcontent") or "").strip().lower()
+    encoding=None
+    if scale_label in ("linear","log","logarithmic","db"):
+        encoding=scale_label
+    return {"value_encoding":encoding,
+            "value_encoding_source":"GeoTIFF Scale tag" if encoding else None,
+            "sar_pixel_content":pixel_content or None,
+            "sar_pixel_content_source":"GeoTIFF SARPixelContent tag" if pixel_content else None}
+
 def resolve_value_transform(stac_scale, stac_offset, band_tags, raster_scale, raster_offset):
     """Resolve only explicit numeric metadata; never promote Rasterio defaults."""
     tag_scale=_numeric_tag(band_tags, "scale")
@@ -125,7 +139,21 @@ def inspect_asset(item,pol):
         title=asset.get("title")
         tags=ds.tags(1); dataset_tags=ds.tags()
         transform=resolve_value_transform(stac_scale,stac_offset,tags,raster_scale,raster_offset)
+        encoding=classify_value_encoding(tags,dataset_tags)
         transformed=raw[finite]*transform["scale"]+transform["offset"]
+        dimension_tags={str(k).lower():v for k,v in dataset_tags.items()}
+        def tagged_dimension(name):
+            value=dimension_tags.get(name)
+            try: return int(value) if value not in (None,"") else None
+            except (TypeError,ValueError): return None
+        tagged_columns=tagged_dimension("columncount")
+        tagged_rows=tagged_dimension("rowcount")
+        tag_dimension_checks={
+          "column_count_tag":tagged_columns,"row_count_tag":tagged_rows,
+          "raster_width":ds.width,"raster_height":ds.height,
+          "column_count_matches":None if tagged_columns is None else tagged_columns==ds.width,
+          "row_count_matches":None if tagged_rows is None else tagged_rows==ds.height
+        }
         transform_applied=bool(transform["scale_explicit"] or transform["offset_explicit"])
         unit=(list(ds.units)[0] if ds.units else None)
         text_blob=" ".join(str(v or "") for v in (description,title,unit,
@@ -162,6 +190,11 @@ def inspect_asset(item,pol):
               "value_transform_applied":transform_applied,
               "value_transform_source":transform["transform_source"],
               "band_tags":tags,"dataset_tags":dataset_tags,
+              "value_encoding":encoding["value_encoding"],
+              "value_encoding_source":encoding["value_encoding_source"],
+              "sar_pixel_content":encoding["sar_pixel_content"],
+              "sar_pixel_content_source":encoding["sar_pixel_content_source"],
+              "tag_dimension_checks":tag_dimension_checks,
               "aoi_window":[c0,r0,c1-c0,r1-r0],
               "aoi_valid_fraction":float(finite.mean()),
               "raw_pixel_stats":stats(raw[finite]),
@@ -211,8 +244,16 @@ def main():
       units=[a["raster"]["unit"] for a in asset_rows]
       geotiff_units=[a["raster"]["geotiff_unit"] for a in asset_rows]
       stac_units=[a["raster"]["stac_unit"] for a in asset_rows]
+      dimension_checks=[a["raster"]["tag_dimension_checks"]
+                        for item in report["acquisitions"] for a in item["assets"].values()]
       report["metadata_checks"]={
         "all_assets_read":True,
+        "value_encodings_observed":[a["raster"]["value_encoding"] for a in asset_rows],
+        "sar_pixel_content_observed":[a["raster"]["sar_pixel_content"] for a in asset_rows],
+        "numeric_scale_offset_kept_separate_from_encoding":True,
+        "dimension_tag_checks":dimension_checks,
+        "dimension_tag_mismatches":[d for d in dimension_checks
+          if d["column_count_matches"] is False or d["row_count_matches"] is False],
         "all_coefficient_conventions_explicit":bool(conventions) and all(c is not None for c in conventions),
         "coefficient_conventions_observed":conventions,
         "all_units_present":bool(units) and all(u not in (None,"") for u in units),
