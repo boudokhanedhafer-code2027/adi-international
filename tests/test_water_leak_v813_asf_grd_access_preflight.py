@@ -18,7 +18,7 @@ class AccessPreflightTests(unittest.TestCase):
         self.assertEqual(mod.safe_url_parts("not a url"), {"host": None, "path": "not a url"})
 
     def test_zip_signature(self):
-        self.assertTrue(mod.is_zip_signature(b"PK\\x03\\x04rest"))
+        self.assertTrue(mod.is_zip_signature(b"PK\x03\x04rest"))
         self.assertFalse(mod.is_zip_signature(b"<?xm"))
 
     def test_xml_error_parser(self):
