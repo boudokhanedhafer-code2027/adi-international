@@ -106,21 +106,28 @@ def inspect_asset(url, role, day):
         row["content_type"] = response.headers.get("Content-Type")
         row["content_range"] = response.headers.get("Content-Range")
         row["content_length"] = response.headers.get("Content-Length")
-        header_bytes = response.content[:16]
+        header_bytes = response.raw.read(16, decode_content=True)
         row["header_hex"] = header_bytes.hex()
         row["tiff_magic_valid"] = header_bytes[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
+        # requests follows ASF/Earthdata redirects. Keep any signed final URL in
+        # memory only; never write its query string or credentials to the report.
+        raster_access_url = response.url
+        row["redirect_count"] = len(response.history)
+        row["final_host"] = urlparse(raster_access_url).hostname
         response.close()
-        if response.status_code not in (200, 206):
+        if row["http_status"] not in (200, 206):
             row["access"] = "FAILED"
-            row["error"] = "Provider returned HTTP " + str(response.status_code)
+            row["error"] = "Provider returned HTTP " + str(row["http_status"])
+            return row
+        if not row["tiff_magic_valid"]:
+            row["access"] = "FAILED"
+            row["error"] = "Resolved response did not contain a valid TIFF signature"
             return row
         with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                           CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                           CPL_VSIL_CURL_USE_HEAD="NO",
-                          GDAL_HTTP_NETRC="YES",
-                          GDAL_HTTP_NETRC_FILE=os.path.expanduser("~/.netrc"),
                           GDAL_HTTP_USERAGENT=HEADERS["User-Agent"]):
-            with rasterio.open("/vsicurl/" + url) as ds:
+            with rasterio.open("/vsicurl/" + raster_access_url) as ds:
                 row.update({
                     "access": "OPENED", "driver": ds.driver,
                     "width": ds.width, "height": ds.height, "count": ds.count,
