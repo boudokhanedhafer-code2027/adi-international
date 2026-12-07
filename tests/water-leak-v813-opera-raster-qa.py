@@ -146,7 +146,7 @@ def same_grid(a, b, tol=1e-8):
 
 def main():
     resolved = catalog_assets()
-    for day in DATES
+    for day in DATES:
         for role in ROLES:
             url = resolved[day].get(role)
             if url:
