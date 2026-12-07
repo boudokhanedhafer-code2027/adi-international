@@ -58,6 +58,13 @@ def inspect_asset(item,pol):
     asset=item.get("assets",{}).get(pol)
     if not asset: raise RuntimeError(f"STAC asset {pol} absent")
     href=sign_href(asset["href"])
+    # Preserve STAC raster-band metadata separately from GeoTIFF tags:
+    # a missing GeoTIFF unit tag must not hide a STAC unit, and vice versa.
+    stac_bands=asset.get("raster:bands") or []
+    stac_band=stac_bands[0] if stac_bands else {}
+    stac_unit=stac_band.get("unit")
+    stac_scale=stac_band.get("scale")
+    stac_offset=stac_band.get("offset")
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                       GDAL_HTTP_MAX_RETRY="3",GDAL_HTTP_RETRY_DELAY="1"):
       with rasterio.open(href) as ds:
@@ -98,8 +105,16 @@ def inspect_asset(item,pol):
           "media_type":asset.get("type"),"asset_extra_fields":{k:v for k,v in asset.items()
               if k not in ("href","title","description","roles","type")},
           "raster":{"crs":str(ds.crs),"size":[ds.width,ds.height],"dtype":ds.dtypes[0],
-              "resolution":list(ds.res),"nodata":ds.nodata,"unit":unit,
-              "scale":scale,"offset":offset,"scale_offset_explicit":bool(ds.scales and ds.offsets),
+              "resolution":list(ds.res),"nodata":ds.nodata,
+              "geotiff_unit":unit,"stac_unit":stac_unit,
+              "unit":unit or stac_unit,
+              "unit_source":"GeoTIFF" if unit not in (None,"") else ("STAC raster:bands" if stac_unit not in (None,"") else None),
+              "stac_raster_band":stac_band,
+              "scale":scale,"offset":offset,
+              "scale_offset_explicit":bool(
+                  stac_scale is not None or stac_offset is not None or
+                  any(k in tags for k in ("SCALE","OFFSET","scale","offset"))),
+              "scale_offset_metadata":{"stac_scale":stac_scale,"stac_offset":stac_offset},
               "band_tags":tags,"dataset_tags":dataset_tags,
               "aoi_window":[c0,r0,c1-c0,r1-r0],
               "aoi_valid_fraction":float(finite.mean()),
@@ -136,12 +151,21 @@ def main():
       asset_rows=[a for item in report["acquisitions"] for a in item["assets"].values()]
       conventions=[a.get("coefficient_convention") for a in asset_rows]
       units=[a["raster"]["unit"] for a in asset_rows]
+      geotiff_units=[a["raster"]["geotiff_unit"] for a in asset_rows]
+      stac_units=[a["raster"]["stac_unit"] for a in asset_rows]
       report["metadata_checks"]={
         "all_assets_read":True,
         "all_coefficient_conventions_explicit":bool(conventions) and all(c is not None for c in conventions),
         "coefficient_conventions_observed":conventions,
         "all_units_present":bool(units) and all(u not in (None,"") for u in units),
         "units_observed":units,
+        "all_geotiff_units_present":bool(geotiff_units) and all(u not in (None,"") for u in geotiff_units),
+        "geotiff_units_observed":geotiff_units,
+        "all_stac_raster_band_units_present":bool(stac_units) and all(u not in (None,"") for u in stac_units),
+        "stac_raster_band_units_observed":stac_units,
+        "all_scale_offset_metadata_explicit":bool(asset_rows) and all(
+          a["raster"]["scale_offset_explicit"] for a in asset_rows),
+        "scale_offset_metadata_note":"Rasterio default scale=1 and offset=0 are not treated as explicit calibration metadata.",
         "processing_lineage_complete":all(
           item.get("processing:facility") and item.get("processing:software") and item.get("processing:version")
           for item in report["acquisitions"]),
