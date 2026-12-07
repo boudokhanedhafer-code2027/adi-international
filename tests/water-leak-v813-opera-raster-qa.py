@@ -29,6 +29,8 @@ report = {
     "asset_url_source": "ASF live OPERA RTC burst search additionalUrls",
     "earthdata_auth_configured": bool(os.path.exists(os.path.expanduser("~/.netrc"))),
     "resampling_performed": False,
+    "gdal_version": rasterio.__gdal_version__,
+    "rasterio_version": rasterio.__version__,
     "rasters": [],
     "catalog_products": [],
     "pair_checks": [],
@@ -99,11 +101,14 @@ def inspect_asset(url, role, day):
     session = requests.Session()
     session.trust_env = True
     try:
-        response = session.get(url, headers={**HEADERS, "Range": "bytes=0-0"}, stream=True, timeout=90)
+        response = session.get(url, headers={**HEADERS, "Range": "bytes=0-15"}, stream=True, timeout=90)
         row["http_status"] = response.status_code
         row["content_type"] = response.headers.get("Content-Type")
         row["content_range"] = response.headers.get("Content-Range")
         row["content_length"] = response.headers.get("Content-Length")
+        header_bytes = response.content[:16]
+        row["header_hex"] = header_bytes.hex()
+        row["tiff_magic_valid"] = header_bytes[:4] in (b"II*\\x00", b"MM\\x00*", b"II+\\x00", b"MM\\x00+")
         response.close()
         if response.status_code not in (200, 206):
             row["access"] = "FAILED"
@@ -111,6 +116,7 @@ def inspect_asset(url, role, day):
             return row
         with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                           CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
+                          CPL_VSIL_CURL_USE_HEAD="NO",
                           GDAL_HTTP_USERAGENT=HEADERS["User-Agent"]):
             with rasterio.open("/vsicurl/" + url) as ds:
                 row.update({
