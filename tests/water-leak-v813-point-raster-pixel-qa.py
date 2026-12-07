@@ -55,6 +55,32 @@ def sentinel1_group_key(properties):
     )
 
 
+def select_distinct_date_pair(items):
+    """Select two newest acquisitions from one compatible group on distinct UTC dates."""
+    groups = {}
+    for item in items:
+        groups.setdefault(sentinel1_group_key(item.properties), []).append(item)
+    for key, group in groups.items():
+        ordered = sorted(
+            group,
+            key=lambda item: item.datetime or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
+        selected = []
+        seen_dates = set()
+        for item in ordered:
+            if item.datetime is None:
+                continue
+            acquisition_date = item.datetime.astimezone(timezone.utc).date()
+            if acquisition_date in seen_dates:
+                continue
+            selected.append(item)
+            seen_dates.add(acquisition_date)
+            if len(selected) == 2:
+                return key, selected
+    return None
+
+
 def point_to_pixel(dataset, lon=LON, lat=LAT):
     """Transform WGS84 lon/lat into the raster CRS before calculating row/column."""
     if dataset.crs is None:
@@ -149,14 +175,10 @@ def main():
             key=lambda i: i.datetime or datetime.min.replace(tzinfo=timezone.utc),
             reverse=True,
         )
-        groups = {}
-        for item in items:
-            key = sentinel1_group_key(item.properties)
-            groups.setdefault(key, []).append(item)
-        pair = next(((key, group[:2]) for key, group in groups.items() if len(group) >= 2), None)
+        pair = select_distinct_date_pair(items)
         if not pair:
             raise RuntimeError(
-                "No two-date descending pair with identical platform/orbit/mode/polarizations found"
+                "No two distinct UTC acquisition dates share platform/orbit/mode/polarizations"
             )
         _, group = pair
         rows = []
