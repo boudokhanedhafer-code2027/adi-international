@@ -1,6 +1,8 @@
 """Unit tests for V8.13 raster pixel coordinate and STAC metadata fixes."""
 import importlib.util
 import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +29,27 @@ class Sentinel1MetadataTests(unittest.TestCase):
         self.assertEqual(len(key), 4)
         hash(key)
         self.assertEqual(key, QA.sentinel1_group_key(properties))
+
+    def test_pair_selection_requires_distinct_utc_dates(self):
+        props = {
+            "platform": "sentinel-1c",
+            "sat:relative_orbit": 42,
+            "sar:instrument_mode": "IW",
+            "sar:polarizations": ["VV", "VH"],
+        }
+        items = [
+            SimpleNamespace(properties=props, datetime=datetime(2026, 12, 2, 10, tzinfo=timezone.utc)),
+            SimpleNamespace(properties=props, datetime=datetime(2026, 12, 2, 8, tzinfo=timezone.utc)),
+            SimpleNamespace(properties=props, datetime=datetime(2026, 11, 28, 9, tzinfo=timezone.utc)),
+        ]
+        pair = QA.select_distinct_date_pair(items)
+        self.assertIsNotNone(pair)
+        selected = pair[1]
+        self.assertEqual(len(selected), 2)
+        self.assertNotEqual(
+            selected[0].datetime.astimezone(timezone.utc).date(),
+            selected[1].datetime.astimezone(timezone.utc).date(),
+        )
 
 
 class RasterCoordinateTests(unittest.TestCase):
