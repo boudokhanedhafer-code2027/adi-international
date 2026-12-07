@@ -54,6 +54,47 @@ def stats(values):
       "mean":float(x.mean()),"std":float(x.std()),
       "negative_fraction":float(np.mean(x<0)),"zero_fraction":float(np.mean(x==0))}
 
+def _numeric_tag(tags, *names):
+    lookup={str(k).lower():v for k,v in (tags or {}).items()}
+    for name in names:
+        value=lookup.get(name.lower())
+        if value not in (None, ""):
+            try:
+                number=float(value)
+                if math.isfinite(number):
+                    return number
+            except (TypeError, ValueError):
+                pass
+    return None
+
+def resolve_value_transform(stac_scale, stac_offset, band_tags, raster_scale, raster_offset):
+    """Resolve only explicit numeric metadata; never promote Rasterio defaults."""
+    tag_scale=_numeric_tag(band_tags, "scale")
+    tag_offset=_numeric_tag(band_tags, "offset")
+    stac_scale_num=float(stac_scale) if stac_scale is not None else None
+    stac_offset_num=float(stac_offset) if stac_offset is not None else None
+    # STAC values take precedence, then explicit GeoTIFF tags, then non-identity
+    # GDAL/Rasterio values (identity defaults are not evidence of explicit metadata).
+    scale_source=("STAC raster:bands" if stac_scale_num is not None else
+                  "GeoTIFF band tag" if tag_scale is not None else
+                  "GDAL/Rasterio non-identity value" if float(raster_scale) != 1.0 else None)
+    offset_source=("STAC raster:bands" if stac_offset_num is not None else
+                   "GeoTIFF band tag" if tag_offset is not None else
+                   "GDAL/Rasterio non-identity value" if float(raster_offset) != 0.0 else None)
+    scale=stac_scale_num if stac_scale_num is not None else tag_scale
+    offset=stac_offset_num if stac_offset_num is not None else tag_offset
+    if scale is None and float(raster_scale) != 1.0:
+        scale=float(raster_scale)
+    if offset is None and float(raster_offset) != 0.0:
+        offset=float(raster_offset)
+    scale=1.0 if scale is None else scale
+    offset=0.0 if offset is None else offset
+    return {"scale":scale,"offset":offset,
+            "scale_explicit":scale_source is not None,
+            "offset_explicit":offset_source is not None,
+            "scale_source":scale_source,"offset_source":offset_source,
+            "transform_source":scale_source or offset_source}
+
 def inspect_asset(item,pol):
     asset=item.get("assets",{}).get(pol)
     if not asset: raise RuntimeError(f"STAC asset {pol} absent")
@@ -78,12 +119,14 @@ def inspect_asset(item,pol):
         raw=np.asarray(arr.filled(np.nan),dtype="float64")
         finite=np.isfinite(raw)
         if ds.nodata is not None: finite &= raw!=ds.nodata
-        scale=float(ds.scales[0]) if ds.scales else 1.0
-        offset=float(ds.offsets[0]) if ds.offsets else 0.0
-        physical=raw[finite]*scale+offset
+        raster_scale=float(ds.scales[0]) if ds.scales else 1.0
+        raster_offset=float(ds.offsets[0]) if ds.offsets else 0.0
         description=asset.get("description")
         title=asset.get("title")
         tags=ds.tags(1); dataset_tags=ds.tags()
+        transform=resolve_value_transform(stac_scale,stac_offset,tags,raster_scale,raster_offset)
+        transformed=raw[finite]*transform["scale"]+transform["offset"]
+        transform_applied=bool(transform["scale_explicit"] or transform["offset_explicit"])
         unit=(list(ds.units)[0] if ds.units else None)
         text_blob=" ".join(str(v or "") for v in (description,title,unit,
                        tags.get("UNITTYPE"),tags.get("CALIBRATION"),tags.get("PROCESSING_LEVEL"))).lower()
@@ -110,21 +153,25 @@ def inspect_asset(item,pol):
               "unit":unit or stac_unit,
               "unit_source":"GeoTIFF" if unit not in (None,"") else ("STAC raster:bands" if stac_unit not in (None,"") else None),
               "stac_raster_band":stac_band,
-              "scale":scale,"offset":offset,
-              "scale_offset_explicit":bool(
-                  stac_scale is not None or stac_offset is not None or
-                  any(k in tags for k in ("SCALE","OFFSET","scale","offset"))),
-              "scale_offset_metadata":{"stac_scale":stac_scale,"stac_offset":stac_offset},
+              "scale":transform["scale"],"offset":transform["offset"],
+              "scale_offset_explicit":bool(transform["scale_explicit"] and transform["offset_explicit"]),
+              "scale_explicit":transform["scale_explicit"],"offset_explicit":transform["offset_explicit"],
+              "scale_source":transform["scale_source"],"offset_source":transform["offset_source"],
+              "scale_offset_metadata":{"stac_scale":stac_scale,"stac_offset":stac_offset,
+                  "rasterio_scale":raster_scale,"rasterio_offset":raster_offset},
+              "value_transform_applied":transform_applied,
+              "value_transform_source":transform["transform_source"],
               "band_tags":tags,"dataset_tags":dataset_tags,
               "aoi_window":[c0,r0,c1-c0,r1-r0],
               "aoi_valid_fraction":float(finite.mean()),
-              "raw_dn_stats":stats(raw[finite]),"scaled_value_stats":stats(physical)},
+              "raw_pixel_stats":stats(raw[finite]),
+              "transformed_value_stats":stats(transformed) if transform_applied else None},
           "coefficient_convention_explicit":explicit_coeff,
           "interpretation":"Raster values are descriptive observations only. No independent calibration certificate inferred."
         }
 
 def main():
-    report={"version":"V8.13-independent-S1-RTC-radiometric-QA-1.0",
+    report={"version":"V8.13-independent-S1-RTC-radiometric-QA-1.1",
       "generated_at_utc":datetime.now(timezone.utc).isoformat(),
       "access_method":"official planetary-computer Python SDK; per-container SAS signing with SDK retries/cache",
       "provider":"Microsoft Planetary Computer","collection":COLLECTION,
@@ -165,15 +212,17 @@ def main():
         "stac_raster_band_units_observed":stac_units,
         "all_scale_offset_metadata_explicit":bool(asset_rows) and all(
           a["raster"]["scale_offset_explicit"] for a in asset_rows),
-        "scale_offset_metadata_note":"Rasterio default scale=1 and offset=0 are not treated as explicit calibration metadata.",
+        "all_value_transforms_applied_from_explicit_metadata":bool(asset_rows) and all(
+          a["raster"]["value_transform_applied"] for a in asset_rows),
+        "scale_offset_metadata_note":"STAC scale/offset and explicit GeoTIFF tags are applied; Rasterio identity defaults are not treated as explicit metadata. Raw pixel statistics are always retained; transformed statistics are emitted only when explicit transform metadata exists.",
         "processing_lineage_complete":all(
           item.get("processing:facility") and item.get("processing:software") and item.get("processing:version")
           for item in report["acquisitions"]),
-        "note":"An RTC collection label and plausible pixel statistics do not establish whether values are sigma0, gamma0, beta0, linear power or amplitude. Provider processing lineage and coefficient semantics must be explicit."
+        "note":"An RTC collection label and plausible pixel statistics do not establish physical calibration. STAC scale/offset are now applied when present; transformed statistics are withheld when no explicit transform metadata exists. Provider processing lineage and coefficient semantics still require independent evidence."
       }
       report["execution_status"]="COMPLETED"
       report["decision"]="RADIOMETRIC_OBSERVATIONS_CAPTURED_CALIBRATION_UNVERIFIED"
-      report["next_blocker"]="Raster unit metadata is absent and provider processing lineage is incomplete; gamma0 is identified from asset descriptions but calibration remains unverified."
+      report["next_blocker"]="Physical units and complete provider processing lineage remain unverified; gamma0 is identified from asset descriptions but calibration remains unverified."
     except Exception as exc:
       report.update({"execution_status":"INCOMPLETE","decision":"RADIOMETRIC_QA_INCOMPLETE",
         "error":{"type":type(exc).__name__,"message":str(exc)[:1200]}})
