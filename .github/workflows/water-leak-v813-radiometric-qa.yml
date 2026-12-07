@@ -6,6 +6,8 @@ on:
       - water-leak-v8.13-sar-tiepoint-calibration-qa
     paths:
       - "tests/water-leak-v813-radiometric-qa.py"
+      - "tests/test_water_leak_v813_radiometric_qa.py"
+      - "docs/V8.13-SENTINEL1-RTC-RADIOMETRIC-EVIDENCE.md"
       - ".github/workflows/water-leak-v813-radiometric-qa.yml"
 
 permissions:
