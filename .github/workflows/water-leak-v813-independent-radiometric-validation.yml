@@ -1,0 +1,54 @@
+name: ADI WATER LEAK FINDER - V8.13.1 Independent Radiometric Validation
+on:
+  push:
+    branches:
+      - water-leak-v8.13-sar-tiepoint-calibration-qa
+    paths:
+      - "tests/water-leak-v813-independent-radiometric-validation.py"
+      - "tests/test_water_leak_v813_independent_radiometric_validation.py"
+      - ".github/workflows/water-leak-v813-independent-radiometric-validation.yml"
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: "Optional path to a JSON manifest for two independently calibrated, same-grid Gamma0 rasters"
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: v8131-independent-radiometry
+  cancel-in-progress: false
+jobs:
+  independent-radiometric-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install read-only comparison dependencies
+        run: python -m pip install --disable-pip-version-check numpy rasterio
+      - name: Compile and run independent comparison unit tests
+        run: |
+          python -m py_compile tests/water-leak-v813-independent-radiometric-validation.py tests/test_water_leak_v813_independent_radiometric_validation.py
+          python -m unittest discover -s tests -p "test_water_leak_v813_independent_radiometric_validation.py" -v
+      - name: Run comparison or record missing independent inputs
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          if [ -n "$MANIFEST" ]; then
+            python tests/water-leak-v813-independent-radiometric-validation.py --manifest "$MANIFEST"
+          else
+            python tests/water-leak-v813-independent-radiometric-validation.py
+          fi
+      - name: Preserve validation report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: adi-water-leak-v8131-independent-radiometric-validation-${{ github.run_id }}
+          path: v813-independent-radiometric-validation.json
+          if-no-files-found: warn
+          retention-days: 90
