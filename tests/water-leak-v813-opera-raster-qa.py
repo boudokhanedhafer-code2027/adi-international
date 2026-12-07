@@ -108,7 +108,7 @@ def inspect_asset(url, role, day):
         row["content_length"] = response.headers.get("Content-Length")
         header_bytes = response.content[:16]
         row["header_hex"] = header_bytes.hex()
-        row["tiff_magic_valid"] = header_bytes[:4] in (b"II*\\x00", b"MM\\x00*", b"II+\\x00", b"MM\\x00+")
+        row["tiff_magic_valid"] = header_bytes[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
         response.close()
         if response.status_code not in (200, 206):
             row["access"] = "FAILED"
@@ -117,6 +117,8 @@ def inspect_asset(url, role, day):
         with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                           CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                           CPL_VSIL_CURL_USE_HEAD="NO",
+                          GDAL_HTTP_NETRC="YES",
+                          GDAL_HTTP_NETRC_FILE=os.path.expanduser("~/.netrc"),
                           GDAL_HTTP_USERAGENT=HEADERS["User-Agent"]):
             with rasterio.open("/vsicurl/" + url) as ds:
                 row.update({
