@@ -138,14 +138,42 @@ def inspect_asset(url, role, day):
                     "band1_tags": ds.tags(1) if ds.count else {}
                 })
                 if ds.width and ds.height:
+                    # The upper-left corner can be outside the burst footprint.
+                    # Search a small deterministic 3x3 grid without resampling.
                     w, h = min(256, ds.width), min(256, ds.height)
-                    arr = ds.read(1, window=Window(0, 0, w, h), masked=True)
-                    vals = arr.compressed()
+                    max_col, max_row = max(0, ds.width - w), max(0, ds.height - h)
+                    offsets = sorted(set(
+                        (int(round(max_col * fx)), int(round(max_row * fy)))
+                        for fy in (0.0, 0.5, 1.0)
+                        for fx in (0.0, 0.5, 1.0)
+                    ))
                     row["sample_window"] = [w, h]
-                    row["sample_valid_pixels"] = int(vals.size)
-                    row["sample_min"] = float(vals.min()) if vals.size else None
-                    row["sample_max"] = float(vals.max()) if vals.size else None
-                    row["sample_mean"] = float(vals.mean()) if vals.size else None
+                    row["sample_windows_checked"] = 0
+                    row["sample_valid_pixels"] = 0
+                    row["sample_min"] = None
+                    row["sample_max"] = None
+                    row["sample_mean"] = None
+                    row["valid_window_offset"] = None
+                    row["sample_nonzero_pixels"] = None
+                    row["mask_value_counts"] = None
+                    for col_off, row_off in offsets:
+                        arr = ds.read(1, window=Window(col_off, row_off, w, h), masked=True)
+                        vals = arr.compressed()
+                        row["sample_windows_checked"] += 1
+                        if vals.size:
+                            row["valid_window_offset"] = [col_off, row_off]
+                            row["sample_valid_pixels"] = int(vals.size)
+                            row["sample_min"] = float(vals.min())
+                            row["sample_max"] = float(vals.max())
+                            row["sample_mean"] = float(vals.mean())
+                            row["sample_nonzero_pixels"] = int((vals != 0).sum())
+                            if role == "MASK":
+                                import numpy as np
+                                unique, counts = np.unique(vals, return_counts=True)
+                                row["mask_value_counts"] = {
+                                    str(int(v)): int(n) for v, n in zip(unique, counts)
+                                }
+                            break
     except Exception as exc:
         row["access"] = "OPEN_FAILED"
         row["error_type"] = type(exc).__name__
@@ -184,8 +212,13 @@ def main():
     report["opened_raster_count"] = opened
     report["all_six_assets_opened"] = opened == 6
     report["all_three_native_grids_identical"] = all_grids
+    report["all_six_have_valid_sample_windows"] = (
+        opened == 6 and all(x.get("sample_valid_pixels", 0) > 0 for x in report["rasters"])
+    )
     report["decision"] = (
-        "OPERA_RASTERS_OPENED_NATIVE_GRID_MATCHED_NEXT_RADIO_RADIOMETRIC_QA"
+        "OPERA_RASTERS_OPENED_GRID_MATCHED_VALID_PIXELS_FOUND_NEXT_RADIO_RADIOMETRIC_QA"
+        if all_pairs and all_grids and report["all_six_have_valid_sample_windows"] else
+        "OPERA_RASTER_VALID_PIXEL_QA_REQUIRES_REVIEW"
         if all_pairs and all_grids else
         "ASF_CATALOG_URL_RESOLUTION_OR_RASTER_ACCESS_REQUIRES_REVIEW"
     )
