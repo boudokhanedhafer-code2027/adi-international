@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install raster QA libraries
-        run: python -m pip install --disable-pip-version-check requests rasterio
+        run: python -m pip install --disable-pip-version-check requests rasterio asf_search
       - name: Configure Earthdata Login credentials when repository secrets are available
         env:
           EDL_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
