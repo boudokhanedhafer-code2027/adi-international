@@ -13,20 +13,20 @@ import asf_search as asf
 from rasterio.windows import Window
 
 OUT = "v813-opera-raster-qa.json"
-PRODUCTS = {
-    "20261111": "OPERA_L2_RTC-S1_T037_078371_IW2_20261111T060227Z_20261112T065452Z_S1C_30_v1.0",
-    "20261123": "OPERA_L2_RTC-S1_T037_078371_IW2_20261123T060227Z_20261123T104638Z_S1C_30_v1.0",
-}
+BURST_ID = "T037_078371_IW2"
+DATES = ("20261111", "20261123")
+SEARCH_START = "2026-11-11T00:00:00Z"
+SEARCH_END = "2026-11-24T23:59:59Z"
 ROLES = {"VV": "_VV.tif", "VH": "_VH.tif", "MASK": "_mask.tif"}
 HEADERS = {"User-Agent": "ADI-Water-Leak-Finder-V8.13-OPERA-raster-QA/2.0"}
 report = {
     "version": "V8.13-OPERA-RTC-raster-access-native-grid-QA-2.0",
     "created_utc": datetime.now(timezone.utc).isoformat(),
     "provider": "ASF DAAC / NASA Earthdata Cloud",
-    "burst_id": "T037_078371_IW2",
-    "dates": list(PRODUCTS),
+    "burst_id": BURST_ID,
+    "dates": list(DATES),
     "download_full_files": False,
-    "asset_url_source": "ASF live granule metadata additionalUrls",
+    "asset_url_source": "ASF live OPERA RTC burst search additionalUrls",
     "earthdata_auth_configured": bool(os.path.exists(os.path.expanduser("~/.netrc"))),
     "resampling_performed": False,
     "rasters": [],
@@ -38,47 +38,58 @@ report = {
 }
 
 def catalog_assets():
-    """Resolve exact downloadable COG URLs from ASF metadata, never from guessed paths."""
-    ids = list(PRODUCTS.values())
-    results = asf.granule_search(granule_list=ids)
-    by_id = {}
+    """Search OPERA RTC by burst identifier and resolve URLs from live ASF metadata."""
+    results = asf.search(
+        processingLevel=asf.PRODUCT_TYPE.OPERA_RTC,
+        operaBurstID=BURST_ID,
+        start=SEARCH_START,
+        end=SEARCH_END,
+        maxResults=100
+    )
+    products = []
     for product in results:
         props = getattr(product, "properties", {}) or {}
-        file_id = props.get("fileID") or props.get("sceneName") or props.get("granuleName")
         urls = props.get("additionalUrls") or []
         if isinstance(urls, str):
             urls = [urls]
-        # Keep only URLs returned by ASF metadata; do not synthesize a URL from the ID.
-        by_id[file_id] = [u for u in urls if isinstance(u, str) and u.startswith("https://")]
+        urls = [u for u in urls if isinstance(u, str) and u.startswith("https://")]
+        start_time = str(props.get("startTime") or props.get("start_date") or "")
+        identifiers = [str(props.get(k) or "") for k in
+                       ("fileID", "sceneName", "granuleName", "productName")]
+        date_text = " ".join(identifiers + [start_time] + urls)
+        date_hits = [day for day in DATES if day in date_text]
+        burst_value = str(props.get("operaBurstID") or props.get("burstID") or "")
+        if burst_value and burst_value != BURST_ID:
+            continue
+        products.append({"urls": urls, "dates": date_hits})
         report["catalog_products"].append({
-            "requested_product_id": file_id,
-            "returned_url_count": len(by_id[file_id]),
-            "metadata_keys": sorted(props.keys())
+            "file_id": props.get("fileID"),
+            "scene_name": props.get("sceneName"),
+            "granule_name": props.get("granuleName"),
+            "product_name": props.get("productName"),
+            "opera_burst_id": burst_value or None,
+            "start_time": start_time or None,
+            "additional_url_count": len(urls),
+            "additional_url_filenames": [unquote(urlparse(u).path).split("/")[-1] for u in urls]
         })
-    resolved = {}
-    for day, product_id in PRODUCTS.items():
-        urls = by_id.get(product_id, [])
-        if not urls:
-            # Match only an exact returned product identifier if the provider uses an alias field.
-            candidates = []
-            for product in results:
-                props = getattr(product, "properties", {}) or {}
-                identifiers = [props.get(k) for k in ("fileID", "sceneName", "granuleName", "productName")]
-                if product_id in identifiers:
-                    candidates = props.get("additionalUrls") or []
-                    if isinstance(candidates, str):
-                        candidates = [candidates]
-                    break
-            urls = [u for u in candidates if isinstance(u, str) and u.startswith("https://")]
-        resolved[day] = {}
+
+    resolved = {day: {} for day in DATES}
+    for day in DATES:
+        day_products = [p for p in products if day in p["dates"]]
         for role, suffix in ROLES.items():
-            matches = [u for u in urls if unquote(urlparse(u).path).lower().endswith(suffix.lower())]
+            matches = []
+            for product in day_products:
+                matches.extend(u for u in product["urls"]
+                               if unquote(urlparse(u).path).lower().endswith(suffix.lower()))
+            matches = sorted(set(matches))
             resolved[day][role] = matches[0] if len(matches) == 1 else None
             if len(matches) != 1:
                 report["rasters"].append({
-                    "date": day, "role": role, "access": "NOT_RESOLVED_FROM_CATALOG",
+                    "date": day, "role": role,
+                    "access": "NOT_RESOLVED_FROM_CATALOG",
+                    "catalog_product_count": len(day_products),
                     "catalog_match_count": len(matches),
-                    "error": "ASF metadata did not return exactly one matching asset URL"
+                    "error": "ASF burst search did not return exactly one matching asset URL"
                 })
     return resolved
 
@@ -135,14 +146,14 @@ def same_grid(a, b, tol=1e-8):
 
 def main():
     resolved = catalog_assets()
-    for day in PRODUCTS:
+    for day in DATES
         for role in ROLES:
             url = resolved[day].get(role)
             if url:
                 report["rasters"].append(inspect_asset(url, role, day))
     for role in ROLES:
-        a = next((x for x in report["rasters"] if x["date"] == list(PRODUCTS)[0] and x["role"] == role), None)
-        b = next((x for x in report["rasters"] if x["date"] == list(PRODUCTS)[1] and x["role"] == role), None)
+        a = next((x for x in report["rasters"] if x["date"] == DATES[0] and x["role"] == role), None)
+        b = next((x for x in report["rasters"] if x["date"] == DATES[1] and x["role"] == role), None)
         matched = same_grid(a, b)
         report["pair_checks"].append({
             "role": role,
