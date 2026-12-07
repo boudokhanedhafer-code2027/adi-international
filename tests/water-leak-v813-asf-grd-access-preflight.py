@@ -25,9 +25,18 @@ def safe_host(url):
         return None
 
 
+def product_properties(product):
+    props = getattr(product, "properties", None)
+    if isinstance(props, dict):
+        return props
+    if isinstance(product, dict):
+        return product.get("properties", product)
+    return {}
+
+
 def main():
     report = {
-        "version": "V8.13-ASF-GRD-authenticated-range-access-1.0",
+        "version": "V8.13-ASF-GRD-authenticated-range-access-1.1",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "provider": "Alaska Satellite Facility (ASF)",
         "authentication_method": "ASFSession with GitHub Actions Earthdata Login secrets",
@@ -61,6 +70,7 @@ def main():
             "redirect_count": None,
             "access_result": "NOT_TESTED",
             "error_type": None,
+            "error_message": None,
         }
         try:
             results = asf.granule_search([granule])
@@ -70,7 +80,7 @@ def main():
                 row["access_result"] = "GRANULE_NOT_FOUND_IN_AUTHENTICATED_LOOKUP"
                 report["targets"].append(row)
                 continue
-            props = matches[0].get("properties", {})
+            props = product_properties(matches[0])
             url = props.get("url") or props.get("downloadUrl") or props.get("download_url")
             row["download_url_present"] = bool(url)
             if not url:
@@ -105,6 +115,7 @@ def main():
         except Exception as exc:
             row["access_result"] = "REQUEST_FAILED"
             row["error_type"] = type(exc).__name__
+            row["error_message"] = str(exc)[:500]
         report["targets"].append(row)
 
     successful = sum(
