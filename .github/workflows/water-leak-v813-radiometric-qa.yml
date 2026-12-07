@@ -31,7 +31,7 @@ jobs:
       - name: Install read-only raster dependencies
         run: |
           python -m pip install --disable-pip-version-check --upgrade pip
-          python -m pip install numpy rasterio requests urllib3
+          python -m pip install numpy rasterio requests urllib3 planetary-computer
       - name: Compile radiometric QA
         run: python -m py_compile tests/water-leak-v813-radiometric-qa.py
       - name: Inspect real Abobo Sentinel-1 RTC acquisitions
