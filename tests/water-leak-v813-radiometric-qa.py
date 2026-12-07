@@ -182,7 +182,18 @@ def main():
     try:
       for item_id in ITEMS:
         item=get_item(item_id); props=item.get("properties",{})
-        row={"id":item_id,"datetime":props.get("datetime"),
+        # Archive the exact per-item STAC evidence used by this run. Keep asset
+        # metadata and raster:bands, but omit hrefs so signed URLs/tokens can
+        # never enter the report artifact.
+        stac_asset_metadata={
+          key:{k:v for k,v in value.items() if k!="href"}
+          for key,value in item.get("assets",{}).items()
+        }
+        row={"id":item_id,"collection":item.get("collection"),
+          "stac_version":item.get("stac_version"),"bbox":item.get("bbox"),
+          "geometry":item.get("geometry"),"datetime":props.get("datetime"),
+          "item_properties_raw":props,
+          "item_asset_metadata":stac_asset_metadata,
           "platform":props.get("platform"),"instrument_mode":props.get("sar:instrument_mode"),
           "orbit_state":props.get("sat:orbit_state"),"relative_orbit":props.get("sat:relative_orbit"),
           "polarizations":props.get("sar:polarizations"),"providers":props.get("providers"),
