@@ -1,0 +1,72 @@
+name: ADI WATER LEAK FINDER - V8.13 Independent Radiometric QA
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - water-leak-v8.13-sar-tiepoint-calibration-qa
+    paths:
+      - "tests/water-leak-v813-radiometric-qa.py"
+      - ".github/workflows/water-leak-v813-radiometric-qa.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v813-radiometric-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  radiometric-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout isolated V8.13 branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install read-only raster dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --upgrade pip
+          python -m pip install numpy rasterio requests urllib3
+      - name: Compile radiometric QA
+        run: python -m py_compile tests/water-leak-v813-radiometric-qa.py
+      - name: Inspect real Abobo Sentinel-1 RTC acquisitions
+        run: |
+          set -o pipefail
+          python tests/water-leak-v813-radiometric-qa.py 2>&1 | tee radiometric-qa.log
+      - name: Preserve report and logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: adi-water-leak-v813-radiometric-qa-${{ github.run_id }}
+          path: |
+            v813-radiometric-qa-report.json
+            radiometric-qa.log
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Publish scientific QA summary
+        if: always()
+        run: |
+          if [ -f v813-radiometric-qa-report.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          with open("v813-radiometric-qa-report.json", encoding="utf-8") as f:
+              d=json.load(f)
+          print("# V8.13 independent radiometric QA")
+          print()
+          print("**Execution:**", d.get("execution_status"))
+          print("**Decision:**", d.get("decision"))
+          print("**Radiometric calibration:**", d.get("radiometric_calibration"))
+          print("**Radiometric gate:**", d.get("radiometric_gate_pass"))
+          print("**GPS candidates enabled:**", d.get("gps_candidates_enabled"))
+          print()
+          print("This report records raster metadata and value distributions; it does not certify calibration or detect leaks.")
+          PY
+          else
+            echo "# V8.13 independent radiometric QA" >> "$GITHUB_STEP_SUMMARY"
+            echo "No report produced; inspect logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
