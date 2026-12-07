@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 import rasterio
+import planetary_computer
 import requests
 from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds
@@ -37,16 +38,10 @@ def get_item(item_id):
     r.raise_for_status()
     return r.json()
 
-def get_token():
-    r=SESSION.get("https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc",timeout=(15,45))
-    r.raise_for_status()
-    token=r.json().get("token")
-    if not token: raise RuntimeError("Microsoft Planetary Computer returned no SAS token")
-    return token
-
-def sign_href(href,token):
-    clean=href.split("?",1)[0]
-    return clean+"?"+token.lstrip("?&") if ".blob.core.windows.net/" in clean else href
+def sign_href(href):
+    # Official SDK: per-storage-container SAS signing, token cache and retries.
+    # This avoids depending on a single collection-token endpoint request.
+    return planetary_computer.sign(href)
 
 def stats(values):
     x=np.asarray(values,dtype="float64")
@@ -59,10 +54,10 @@ def stats(values):
       "mean":float(x.mean()),"std":float(x.std()),
       "negative_fraction":float(np.mean(x<0)),"zero_fraction":float(np.mean(x==0))}
 
-def inspect_asset(item,token,pol):
+def inspect_asset(item,pol):
     asset=item.get("assets",{}).get(pol)
     if not asset: raise RuntimeError(f"STAC asset {pol} absent")
-    href=sign_href(asset["href"],token)
+    href=sign_href(asset["href"])
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                       GDAL_HTTP_MAX_RETRY="3",GDAL_HTTP_RETRY_DELAY="1"):
       with rasterio.open(href) as ds:
@@ -105,13 +100,13 @@ def inspect_asset(item,token,pol):
 def main():
     report={"version":"V8.13-independent-S1-RTC-radiometric-QA-1.0",
       "generated_at_utc":datetime.now(timezone.utc).isoformat(),
+      "access_method":"official planetary-computer Python SDK; per-container SAS signing with SDK retries/cache",
       "provider":"Microsoft Planetary Computer","collection":COLLECTION,
       "area":"Abobo pilot, Abidjan, Côte d’Ivoire","aoi_bbox_wgs84":BBOX,
       "acquisitions":[],"radiometric_calibration":"NOT_VALIDATED",
       "radiometric_gate_pass":False,"gps_candidates_enabled":False,
       "decision":"INCOMPLETE_NO_SCIENTIFIC_CONCLUSION"}
     try:
-      token=get_token()
       for item_id in ITEMS:
         item=get_item(item_id); props=item.get("properties",{})
         row={"id":item_id,"datetime":props.get("datetime"),
@@ -123,7 +118,7 @@ def main():
           "processing:version":props.get("processing:version"),
           "assets":{}}
         for pol in ("vv","vh"):
-          row["assets"][pol]=inspect_asset(item,token,pol)
+          row["assets"][pol]=inspect_asset(item,pol)
         report["acquisitions"].append(row)
       # RTC collection membership and value distributions are not, by themselves,
       # enough to identify a specific calibrated coefficient convention.
