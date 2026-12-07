@@ -49,3 +49,22 @@ class TransformTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_dimension_tags_match_raster(self):
+        got = MODULE.compare_raster_dimensions(25178, 16671,
+            {"ColumnCount": "25178", "RowCount": "16671"})
+        self.assertTrue(got["column_count_matches"])
+        self.assertTrue(got["row_count_matches"])
+
+    def test_dimension_tag_mismatch_is_warning_data_not_exception(self):
+        got = MODULE.compare_raster_dimensions(28077, 21734,
+            {"ColumnCount": "25178", "RowCount": "16671"})
+        self.assertFalse(got["column_count_matches"])
+        self.assertFalse(got["row_count_matches"])
+        self.assertEqual(got["raster_width"], 28077)
+
+    def test_missing_or_unparseable_dimension_tags_are_unknown(self):
+        got = MODULE.compare_raster_dimensions(100, 200,
+            {"ColumnCount": "unknown"})
+        self.assertIsNone(got["column_count_matches"])
+        self.assertIsNone(got["row_count_matches"])

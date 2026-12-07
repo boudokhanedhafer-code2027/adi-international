@@ -67,6 +67,24 @@ def _numeric_tag(tags, *names):
                 pass
     return None
 
+def compare_raster_dimensions(width, height, dataset_tags):
+    """Compare optional dimension tags with actual raster dimensions."""
+    lookup={str(k).lower():v for k,v in (dataset_tags or {}).items()}
+    def parse(name):
+        value=lookup.get(name)
+        try:
+            return int(value) if value not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    columns=parse("columncount")
+    rows=parse("rowcount")
+    return {
+      "column_count_tag":columns,"row_count_tag":rows,
+      "raster_width":int(width),"raster_height":int(height),
+      "column_count_matches":None if columns is None else columns==int(width),
+      "row_count_matches":None if rows is None else rows==int(height)
+    }
+
 def classify_value_encoding(band_tags, dataset_tags=None):
     """Describe storage encoding without confusing it with a numeric transform."""
     merged={str(k).lower():v for source in (dataset_tags or {}, band_tags or {})
@@ -141,19 +159,7 @@ def inspect_asset(item,pol):
         transform=resolve_value_transform(stac_scale,stac_offset,tags,raster_scale,raster_offset)
         encoding=classify_value_encoding(tags,dataset_tags)
         transformed=raw[finite]*transform["scale"]+transform["offset"]
-        dimension_tags={str(k).lower():v for k,v in dataset_tags.items()}
-        def tagged_dimension(name):
-            value=dimension_tags.get(name)
-            try: return int(value) if value not in (None,"") else None
-            except (TypeError,ValueError): return None
-        tagged_columns=tagged_dimension("columncount")
-        tagged_rows=tagged_dimension("rowcount")
-        tag_dimension_checks={
-          "column_count_tag":tagged_columns,"row_count_tag":tagged_rows,
-          "raster_width":ds.width,"raster_height":ds.height,
-          "column_count_matches":None if tagged_columns is None else tagged_columns==ds.width,
-          "row_count_matches":None if tagged_rows is None else tagged_rows==ds.height
-        }
+        tag_dimension_checks=compare_raster_dimensions(ds.width,ds.height,dataset_tags)
         transform_applied=bool(transform["scale_explicit"] or transform["offset_explicit"])
         unit=(list(ds.units)[0] if ds.units else None)
         text_blob=" ".join(str(v or "") for v in (description,title,unit,
