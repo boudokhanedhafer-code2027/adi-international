@@ -79,11 +79,22 @@ def inspect_asset(item,pol):
         tags=ds.tags(1); dataset_tags=ds.tags()
         unit=(list(ds.units)[0] if ds.units else None)
         text_blob=" ".join(str(v or "") for v in (description,title,unit,
-                       tags.get("UNITTYPE"),tags.get("CALIBRATION"),tags.get("PROCESSING_LEVEL")))
-        explicit_coeff=any(k in text_blob.lower() for k in
-                           ("sigma0","sigma nought","gamma0","gamma nought","beta0","beta nought"))
+                       tags.get("UNITTYPE"),tags.get("CALIBRATION"),tags.get("PROCESSING_LEVEL"))).lower()
+        # Provider asset descriptions use the spelling "gamma naught". Recognize
+        # both naught/nought spellings and coefficient notation without treating
+        # a generic RTC label as proof of calibration.
+        convention=None
+        if any(k in text_blob for k in ("gamma0","gamma 0","gamma naught","gamma nought")):
+            convention="gamma0"
+        elif any(k in text_blob for k in ("sigma0","sigma 0","sigma naught","sigma nought")):
+            convention="sigma0"
+        elif any(k in text_blob for k in ("beta0","beta 0","beta naught","beta nought")):
+            convention="beta0"
+        explicit_coeff=convention is not None
         return {
           "asset_key":pol,"title":title,"description":description,"roles":asset.get("roles"),
+          "coefficient_convention":convention,
+          "coefficient_evidence":"STAC asset description/title or raster unit/calibration tags" if explicit_coeff else None,
           "media_type":asset.get("type"),"asset_extra_fields":{k:v for k,v in asset.items()
               if k not in ("href","title","description","roles","type")},
           "raster":{"crs":str(ds.crs),"size":[ds.width,ds.height],"dtype":ds.dtypes[0],
@@ -122,12 +133,13 @@ def main():
         report["acquisitions"].append(row)
       # RTC collection membership and value distributions are not, by themselves,
       # enough to identify a specific calibrated coefficient convention.
-      conventions=[a["coefficient_convention_explicit"]
-        for item in report["acquisitions"] for a in item["assets"].values()]
-      units=[a["raster"]["unit"] for item in report["acquisitions"] for a in item["assets"].values()]
+      asset_rows=[a for item in report["acquisitions"] for a in item["assets"].values()]
+      conventions=[a.get("coefficient_convention") for a in asset_rows]
+      units=[a["raster"]["unit"] for a in asset_rows]
       report["metadata_checks"]={
         "all_assets_read":True,
-        "all_coefficient_conventions_explicit":bool(conventions) and all(conventions),
+        "all_coefficient_conventions_explicit":bool(conventions) and all(c is not None for c in conventions),
+        "coefficient_conventions_observed":conventions,
         "all_units_present":bool(units) and all(u not in (None,"") for u in units),
         "units_observed":units,
         "processing_lineage_complete":all(
@@ -137,7 +149,7 @@ def main():
       }
       report["execution_status"]="COMPLETED"
       report["decision"]="RADIOMETRIC_OBSERVATIONS_CAPTURED_CALIBRATION_UNVERIFIED"
-      report["next_blocker"]="Explicit coefficient convention and processing lineage are not independently certified by this diagnostic."
+      report["next_blocker"]="Raster unit metadata is absent and provider processing lineage is incomplete; gamma0 is identified from asset descriptions but calibration remains unverified."
     except Exception as exc:
       report.update({"execution_status":"INCOMPLETE","decision":"RADIOMETRIC_QA_INCOMPLETE",
         "error":{"type":type(exc).__name__,"message":str(exc)[:1200]}})
