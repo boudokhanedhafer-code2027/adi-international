@@ -40,7 +40,8 @@ report = {
 def catalog_assets():
     """Search OPERA RTC by burst identifier and resolve URLs from live ASF metadata."""
     results = asf.search(
-        processingLevel=asf.PRODUCT_TYPE.OPERA_RTC,
+        dataset=asf.DATASET.OPERA_S1,
+        processingLevel=asf.PRODUCT_TYPE.RTC,
         operaBurstID=BURST_ID,
         start=SEARCH_START,
         end=SEARCH_END,
