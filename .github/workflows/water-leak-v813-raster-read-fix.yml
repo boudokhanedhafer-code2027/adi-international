@@ -1,0 +1,57 @@
+name: ADI WATER LEAK FINDER - V8.13 Raster Read Fix QA
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - water-leak-v8.13-raster-read-fix
+    paths:
+      - "tests/water-leak-v813-point-raster-pixel-qa.py"
+      - "tests/test_water_leak_v813_raster_read_fix.py"
+      - ".github/workflows/water-leak-v813-raster-read-fix.yml"
+permissions:
+  contents: read
+jobs:
+  raster-read-fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout isolated fix branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Install read-only raster tools
+        run: python -m pip install --disable-pip-version-check numpy rasterio pystac-client planetary-computer
+      - name: Run deterministic unit tests
+        run: python -m unittest discover -s tests -p 'test_water_leak_v813_raster_read_fix.py' -v
+      - name: Run actual small-window raster QA
+        run: python tests/water-leak-v813-point-raster-pixel-qa.py | tee point-raster-pixel-qa.log
+      - name: Preserve QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adi-water-leak-v813-raster-read-fix-qa
+          path: |
+            v813-point-raster-pixel-qa-35629417-10787255.json
+            point-raster-pixel-qa.log
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Add concise result to job summary
+        if: always()
+        run: |
+          if [ -f v813-point-raster-pixel-qa-35629417-10787255.json ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          data=json.load(open("v813-point-raster-pixel-qa-35629417-10787255.json", encoding="utf-8"))
+          print("# V8.13 raster read-fix QA")
+          print()
+          print("**Overall:**", data.get("overall_status"))
+          for item in data.get("collections", []):
+              print("- **{}:** {}".format(item.get("collection"), item.get("status")))
+              if item.get("error"):
+                  print("  -", item["error"])
+          print()
+          print("No leak inference or candidate GPS is generated.")
+          PY
+          else
+            echo "No raster QA JSON was produced; inspect the step logs." >> "$GITHUB_STEP_SUMMARY"
+          fi
