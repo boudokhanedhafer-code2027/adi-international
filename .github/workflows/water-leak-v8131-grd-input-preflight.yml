@@ -1,0 +1,36 @@
+name: ADI WATER LEAK FINDER - V8.13.1 Independent GRD Input Preflight
+on:
+  push:
+    branches:
+      - water-leak-v8.13-sar-tiepoint-calibration-qa
+    paths:
+      - "tests/water-leak-v813-copernicus-grd-raster-preflight.py"
+      - ".github/workflows/water-leak-v8131-grd-input-preflight.yml"
+permissions:
+  contents: read
+concurrency:
+  group: v8131-grd-input-preflight
+  cancel-in-progress: false
+jobs:
+  grd-input-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install read-only raster access dependencies
+        run: python -m pip install --disable-pip-version-check requests rasterio
+      - name: Inspect actual Copernicus Sentinel-1 GRD VV/VH inputs for Abobo pair
+        run: python tests/water-leak-v813-copernicus-grd-raster-preflight.py
+      - name: Upload GRD input evidence
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: adi-water-leak-v8131-grd-input-preflight-${{ github.run_id }}
+          path: v813-copernicus-grd-raster-preflight.json
+          if-no-files-found: warn
+          retention-days: 90
