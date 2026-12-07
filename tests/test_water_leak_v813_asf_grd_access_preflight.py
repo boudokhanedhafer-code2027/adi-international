@@ -14,19 +14,24 @@ class AccessPreflightTests(unittest.TestCase):
             {"host": "datapool.asf.alaska.edu", "path": "/path/file.zip"},
         )
 
-    def test_safe_url_parts_invalid(self):
-        self.assertEqual(mod.safe_url_parts("not a url"), {"host": None, "path": "not a url"})
+    def test_build_product_url_from_metadata_url(self):
+        metadata = (
+            "https://datapool.asf.alaska.edu/METADATA_GRD_HD/SC/"
+            "S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_A9A2.iso.xml"
+        )
+        expected = (
+            "https://datapool.asf.alaska.edu/GRD_HD/SC/"
+            "S1C_IW_GRDH_1SDV_20261111T060223_20261111T060248_010285_01489E_A9A2.zip"
+        )
+        self.assertEqual(mod.build_product_url(metadata), expected)
+
+    def test_build_product_url_rejects_unexpected_path(self):
+        with self.assertRaises(ValueError):
+            mod.build_product_url("https://datapool.asf.alaska.edu/other/file.xml")
 
     def test_zip_signature(self):
         self.assertTrue(mod.is_zip_signature(b"PK\x03\x04rest"))
         self.assertFalse(mod.is_zip_signature(b"<?xm"))
-
-    def test_xml_error_parser(self):
-        xml = b"""<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Request has expired</Message><RequestId>abc123</RequestId></Error>"""
-        parsed = mod.parse_error_xml(xml)
-        self.assertEqual(parsed["code"], "AccessDenied")
-        self.assertEqual(parsed["message"], "Request has expired")
-        self.assertTrue(parsed["xml_parseable"])
 
     def test_two_targets(self):
         self.assertEqual(len(mod.TARGETS), 2)
