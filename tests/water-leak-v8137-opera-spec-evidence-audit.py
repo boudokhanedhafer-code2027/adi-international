@@ -140,3 +140,5 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# Re-trigger isolated V8.13.7 evidence audit after workflow registration.
