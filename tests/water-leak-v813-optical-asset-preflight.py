@@ -100,6 +100,49 @@ def sample_asset(href: str, name: str) -> dict:
         result.update({"status": "OPEN_FAILED", "error": f"{type(exc).__name__}: {exc}"})
     return result
 
+def inspect_product_metadata(item, collection: str) -> dict:
+    asset_name = "product-metadata" if collection == "sentinel-2-l2a" else "mtl.json"
+    asset = item.assets.get(asset_name)
+    if asset is None:
+        return {"status": "METADATA_ASSET_MISSING", "asset": asset_name}
+    try:
+        response = requests.get(asset.href, timeout=60)
+        response.raise_for_status()
+        if collection == "landsat-c2-l2":
+            payload = response.json()
+            found = {}
+            wanted = (
+                "REFLECTANCE_MULT", "REFLECTANCE_ADD",
+                "TEMPERATURE_MULT", "TEMPERATURE_ADD",
+                "K1_CONSTANT", "K2_CONSTANT",
+                "SUN_ELEVATION", "DATE_ACQUIRED",
+                "PROCESSING_LEVEL", "COLLECTION_NUMBER",
+                "LANDSAT_PRODUCT_ID", "SPACECRAFT_ID"
+            )
+            def walk(obj, prefix=""):
+                if isinstance(obj, dict):
+                    for key, value in obj.items():
+                        key_text = str(key)
+                        path = f"{prefix}.{key_text}" if prefix else key_text
+                        if any(term in key_text.upper() for term in wanted):
+                            found[path] = value
+                        walk(value, path)
+                elif isinstance(obj, list):
+                    for i, value in enumerate(obj):
+                        walk(value, f"{prefix}[{i}]")
+            walk(payload)
+            return {"status": "READ_OK", "asset": asset_name, "selected_metadata": found}
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(response.content)
+        selected = {}
+        for node in root.iter():
+            tag = node.tag.rsplit("}", 1)[-1]
+            if any(term in tag.upper() for term in ("QUANTIFICATION_VALUE", "BOA_ADD_OFFSET", "RADIO_ADD_OFFSET", "PROCESSING_BASELINE", "PRODUCT_START_TIME")):
+                selected[tag] = (node.text or "").strip()
+        return {"status": "READ_OK", "asset": asset_name, "selected_metadata": selected}
+    except Exception as exc:
+        return {"status": "READ_FAILED", "asset": asset_name, "error": f"{type(exc).__name__}: {exc}"}
+
 def search_collection(collection: str, config: dict) -> list[dict]:
     body = {
         "collections": [collection],
@@ -135,6 +178,7 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
     try:
         item = planetary_computer.sign(Item.from_dict(raw))
         out["available_asset_keys"] = sorted(item.assets.keys())
+        out["product_radiometry_metadata"] = inspect_product_metadata(item, collection)
         props = raw.get("properties", {})
         out["metadata"] = {
             "datetime": props.get("datetime"),
