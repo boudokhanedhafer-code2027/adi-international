@@ -59,5 +59,46 @@ class MultiSensorComparisonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.normalize_acquisition({"sensor": "unknown"})
 
+
+    def test_two_valid_distinct_sensors_start_preliminary_prospecting(self):
+        def validated(sensor, collection):
+            return self.record(
+                sensor, collection=collection, maturity="VALIDATED",
+                radiometric_status="VALIDATED", geometric_status="VALIDATED",
+            )
+        result = MODULE.assess_preliminary_prospecting(
+            [validated("sentinel-1", "s1-rtc"), validated("sentinel-2", "s2-l2a")],
+            [-4.05, 5.35, -3.95, 5.45],
+        )
+        self.assertEqual(result["decision"], "START_PRELIMINARY_PROSPECTING")
+        self.assertTrue(result["preliminary_prospecting_enabled"])
+        self.assertFalse(result["gps_candidates_enabled"])
+        self.assertFalse(result["pixel_fusion_enabled"])
+
+    def test_one_sensor_is_not_enough(self):
+        record = self.record(
+            "sentinel-1", maturity="VALIDATED",
+            radiometric_status="VALIDATED", geometric_status="VALIDATED",
+        )
+        result = MODULE.assess_preliminary_prospecting(
+            [record], [-4.05, 5.35, -3.95, 5.45]
+        )
+        self.assertEqual(result["decision"], "WAIT_FOR_SECOND_VALID_SENSOR")
+
+    def test_unvalidated_or_nonoverlapping_records_are_rejected(self):
+        good = self.record(
+            "sentinel-1", maturity="VALIDATED",
+            radiometric_status="VALIDATED", geometric_status="VALIDATED",
+        )
+        bad = self.record(
+            "sentinel-2", collection="s2", maturity="VALIDATED",
+            radiometric_status="NOT_VALIDATED", geometric_status="VALIDATED",
+        )
+        result = MODULE.assess_preliminary_prospecting(
+            [good, bad], [-4.05, 5.35, -3.95, 5.45]
+        )
+        self.assertFalse(result["preliminary_prospecting_enabled"])
+        self.assertIn("RADIOMETRIC_QA_NOT_VALIDATED", result["rejected_records"][0]["reason"] if result["rejected_records"] else result["rejected_records"][-1]["reason"])
+
 if __name__ == "__main__":
     unittest.main()
