@@ -1,0 +1,45 @@
+name: ADI WATER LEAK FINDER - V8.16 CalVal Full Archive Reference Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v816-calval-full-archive-reference-audit
+    paths:
+      - "tests/water-leak-v816-calval-full-archive-reference-audit.py"
+      - ".github/workflows/water-leak-v816-calval-full-archive-reference-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calval-full-archive-reference-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.16 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v816-calval-full-archive-reference-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v816-calval-full-archive-reference-audit.py
+      - name: Inventory full CalVal archive and scan text references
+        run: |
+          set -o pipefail
+          python tests/water-leak-v816-calval-full-archive-reference-audit.py 2>&1 | tee v816-calval-full-archive-reference-audit.log
+      - name: Upload V8.16 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v816-calval-full-archive-reference-audit-${{ github.run_id }}
+          path: |
+            v816-calval-full-archive-reference-audit.json
+            v816-calval-full-archive-reference-audit.log
+          if-no-files-found: warn
+          retention-days: 90
