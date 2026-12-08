@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Read-only OPERA ancillary mask raster validation; no mask application or GPS output."""
+import importlib.util, json, math
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+import rasterio
+from affine import Affine
+
+BASE = Path("tests/water-leak-v813-asf-opera-native-raster-auth-qa.py")
+OUT = Path("v813-opera-mask-raster-validation.json")
+spec = importlib.util.spec_from_file_location("base_qa", BASE)
+base = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(base)
+
+TERMS = ("mask", "layover", "shadow", "static", "rfi", "noise", "quality", "valid")
+TARGET_DATES = {"2026-11-11", "2026-11-23"}
+BURSTS = ("T037_078371_IW2", "T037_078370_IW2")
+report = {
+ "version": "V8.13.1-OPERA-mask-raster-validation-1.0",
+ "mode": "READ_ONLY_RASTER_METADATA_AND_PIXEL_VALUE_QA",
+ "generated_at_utc": None,
+ "mask_rasters_downloaded_in_full": False,
+ "mask_values_decoded": False,
+ "mask_applied": False,
+ "gps_candidates_enabled": False,
+ "leak_diagnosis_enabled": False,
+ "products": [],
+ "decision": "NOT_STARTED"
+}
+
+def props(row):
+ return row.get("properties", row) if isinstance(row, dict) else {}
+
+def walk(value, path=""):
+ out=[]
+ if isinstance(value, dict):
+  for k,v in value.items():
+   out.extend(walk(v, path + "." + str(k)))
+ elif isinstance(value, list):
+  for i,v in enumerate(value):
+   out.extend(walk(v, path + "[" + str(i) + "]"))
+ elif isinstance(value, str) and value.lower().startswith(("http://","https://")):
+  name=value.split("?",1)[0].rstrip("/").rsplit("/",1)[-1]
+  if any(t in name.lower() for t in TERMS):
+   out.append({"name":name[:240], "url":value, "field_path":path[:300]})
+ return out
+
+def grid_relation(mask, ref):
+ if mask["crs"] != ref["crs"]:
+  return {"aligned":False,"reason":"CRS differs"}
+ a=Affine(*mask["transform"]); b=Affine(*ref["transform"])
+ m=(~b)*a
+ if any(abs(x-y)>1e-7 for x,y in zip((m.a,m.b,m.d,m.e),(1,0,0,1))):
+  return {"aligned":False,"reason":"pixel basis/resolution/orientation differs"}
+ dx,dy=m.c,m.f
+ if abs(dx-round(dx))>1e-6 or abs(dy-round(dy))>1e-6:
+  return {"aligned":False,"reason":"fractional pixel offset"}
+ return {"aligned":True,"offset_pixels_mask_origin_in_reference":[int(round(dx)),int(round(dy))]}
+
+def inspect(url):
+ signed=base.resolve_asset_url(url)
+ with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MULTIRANGE="YES",
+                   GDAL_HTTP_MAX_RETRY="3",GDAL_HTTP_RETRY_DELAY="1"):
+  with rasterio.open(signed) as ds:
+   arr=ds.read(1,masked=True)
+   vals=arr.compressed()
+   # Summarize categorical values without assigning meanings.
+   import numpy as np
+   finite=vals[np.isfinite(vals)]
+   unique,counts=np.unique(finite,return_counts=True)
+   order=np.argsort(counts)[::-1][:64]
+   value_counts=[{"value":float(unique[i]),"count":int(counts[i])} for i in order]
+   return {
+    "driver":ds.driver,"crs":str(ds.crs),"width":ds.width,"height":ds.height,
+    "band_count":ds.count,"transform":list(ds.transform)[:6],
+    "resolution":list(ds.res),"dtype":list(ds.dtypes),"nodata":ds.nodata,
+    "scales":list(ds.scales),"offsets":list(ds.offsets),
+    "band1_tags":ds.tags(1),"dataset_tags":ds.tags(),
+    "pixel_count_read":int(finite.size),
+    "distinct_value_count":int(unique.size),
+    "value_counts_top64":value_counts,
+    "value_count_truncated":bool(unique.size>64),
+    "minimum":float(np.min(finite)) if finite.size else None,
+    "maximum":float(np.max(finite)) if finite.size else None
+   }
+
+def main():
+ rows=base.fetch_catalogue()
+ compact=[base.compact(r) for r in rows]
+ for burst in BURSTS:
+  matches=[]
+  for raw,item in zip(rows,compact):
+   if (item.get("burst_id")==burst and item.get("platform")=="Sentinel-1C"
+       and str(item.get("direction","")).upper()=="DESCENDING"
+       and str(item.get("relative_orbit"))=="37"
+       and str(item.get("start_time",""))[:10] in TARGET_DATES):
+    candidates=walk(props(raw))
+    # De-duplicate URLs; never include signed URLs in the report.
+    seen=set(); unique=[]
+    for c in candidates:
+     if c["url"] not in seen:
+      seen.add(c["url"]); unique.append(c)
+    product={"product_name":item.get("name"),"acquisition_time":item.get("start_time"),
+             "burst_id":burst,"mask_candidate_count":len(unique),"mask_assets":[]}
+    for c in unique:
+     entry={"name":c["name"],"catalogue_field_path":c["field_path"],
+            "raster_status":"NOT_TESTED"}
+     try:
+      meta=inspect(c["url"])
+      entry["raster_status"]="OPEN_AND_READ_SUCCESS"
+      entry["raster_metadata"]=meta
+      # Compare to matching polarization rasters from the same acquisition.
+      relations={}
+      for pol in ("vv","vh"):
+       ref_url=item.get(pol+"_url")
+       if ref_url:
+        try: relations[pol]=grid_relation(meta,inspect_reference(ref_url))
+        except Exception as e: relations[pol]={"checked":False,"error":type(e).__name__}
+       else: relations[pol]={"checked":False,"reason":"reference polarization URL absent"}
+      entry["alignment_to_polarization_rasters"]=relations
+     except Exception as e:
+      entry["raster_status"]="OPEN_OR_READ_FAILED"
+      entry["error_type"]=type(e).__name__
+      entry["error"]=str(e)[:600]
+     product["mask_assets"].append(entry)
+    matches.append(product)
+  report["products"].append({"burst_id":burst,"matching_products":matches})
+ total=sum(len(p["mask_assets"]) for b in report["products"] for p in b["matching_products"])
+ opened=sum(1 for b in report["products"] for p in b["matching_products"] for a in p["mask_assets"] if a["raster_status"]=="OPEN_AND_READ_SUCCESS")
+ report["summary"]={"catalogue_products":sum(len(b["matching_products"]) for b in report["products"]),
+                    "mask_candidate_assets":total,"mask_rasters_opened_and_read":opened}
+ report["decision"]=("MASK_RASTERS_OPENED_METADATA_AND_VALUES_RECORDED_SEMANTICS_UNVERIFIED"
+                    if opened else "NO_MASK_RASTER_SUCCESSFULLY_VALIDATED")
+ report["limitations"]=[
+  "Filename and catalogue-field discovery are hints only; no authoritative mask semantics are inferred.",
+  "Raster values are reported descriptively; valid/invalid bit classes are not assigned.",
+  "Alignment checks compare georeferencing metadata only; no resampling or mask application occurs.",
+  "A successful raster read does not certify calibration, absolute geolocation, or leak detection.",
+  "No GPS coordinates or leak diagnosis are produced."
+ ]
+ return 0
+
+def inspect_reference(url):
+ signed=base.resolve_asset_url(url)
+ with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MULTIRANGE="YES"):
+  with rasterio.open(signed) as ds:
+   return {"crs":str(ds.crs),"transform":list(ds.transform)[:6]}
+
+if __name__=="__main__":
+ code=2
+ try: code=main()
+ except Exception as e:
+  report["decision"]="VALIDATION_FAILED"
+  report["fatal_error"]={"type":type(e).__name__,"message":str(e)[:1200]}
+ finally:
+  report["generated_at_utc"]=datetime.now(timezone.utc).isoformat()
+  OUT.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
+  print(json.dumps(report,indent=2,ensure_ascii=False))
+ raise SystemExit(code)
