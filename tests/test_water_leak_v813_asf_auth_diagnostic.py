@@ -21,7 +21,7 @@ class AuthDiagnosticTests(unittest.TestCase):
             url = "https://datapool.asf.alaska.edu/file.zip"
             def __enter__(self): return self
             def __exit__(self, *args): return False
-            def iter_content(self, chunk_size): yield b"PK\\x03\\x04"
+            def iter_content(self, chunk_size): yield b"PK\x03\x04"
         class FakeSession:
             def get(self, *args, **kwargs): return FakeResponse()
         result = MODULE.probe(FakeSession(), MODULE.TARGETS[0][1])
