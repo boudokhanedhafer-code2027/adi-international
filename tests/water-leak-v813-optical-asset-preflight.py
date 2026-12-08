@@ -135,13 +135,82 @@ def inspect_product_metadata(item, collection: str) -> dict:
         import xml.etree.ElementTree as ET
         root = ET.fromstring(response.content)
         selected = {}
+        boa_offsets = []
         for node in root.iter():
             tag = node.tag.rsplit("}", 1)[-1]
-            if any(term in tag.upper() for term in ("QUANTIFICATION_VALUE", "BOA_ADD_OFFSET", "RADIO_ADD_OFFSET", "PROCESSING_BASELINE", "PRODUCT_START_TIME")):
+            if tag == "BOA_ADD_OFFSET":
+                boa_offsets.append({
+                    "band_id": node.attrib.get("band_id"),
+                    "value": (node.text or "").strip()
+                })
+            elif any(term in tag.upper() for term in ("QUANTIFICATION_VALUE", "RADIO_ADD_OFFSET", "PROCESSING_BASELINE", "PRODUCT_START_TIME")):
                 selected[tag] = (node.text or "").strip()
+        selected["BOA_ADD_OFFSET_ENTRIES"] = boa_offsets
         return {"status": "READ_OK", "asset": asset_name, "selected_metadata": selected}
     except Exception as exc:
         return {"status": "READ_FAILED", "asset": asset_name, "error": f"{type(exc).__name__}: {exc}"}
+
+def evaluate_radiometry_metadata(collection: str, metadata_result: dict) -> dict:
+    if metadata_result.get("status") != "READ_OK":
+        return {"status": "NOT_AVAILABLE", "validated": False}
+    values = metadata_result.get("selected_metadata", {})
+    if collection == "sentinel-2-l2a":
+        try:
+            quant = float(values.get("BOA_QUANTIFICATION_VALUE"))
+            offsets = values.get("BOA_ADD_OFFSET_ENTRIES", [])
+            offset_values = [float(x["value"]) for x in offsets if x.get("value") not in (None, "")]
+            ok = (
+                abs(quant - 10000.0) < 1e-9
+                and len(offset_values) >= 1
+                and all(abs(x + 1000.0) < 1e-9 for x in offset_values)
+                and values.get("PROCESSING_BASELINE") == "05.13"
+            )
+            return {
+                "status": "EXPECTED_METADATA_PARAMETERS_PRESENT" if ok else "METADATA_PARAMETERS_REQUIRE_REVIEW",
+                "validated": False,
+                "metadata_consistent_with_expected_baseline": ok,
+                "processing_baseline": values.get("PROCESSING_BASELINE"),
+                "boa_quantification_value": quant,
+                "boa_add_offset_values_found": offset_values,
+                "note": "Metadata parameter presence/consistency only; no independent radiometric validation performed."
+            }
+        except Exception as exc:
+            return {"status": "METADATA_PARSE_INCOMPLETE", "validated": False, "error": str(exc)}
+    try:
+        selected = values
+        reflectance_mult = [
+            float(v) for k, v in selected.items()
+            if "LEVEL2_SURFACE_REFLECTANCE_PARAMETERS.REFLECTANCE_MULT_BAND_" in k
+        ]
+        reflectance_add = [
+            float(v) for k, v in selected.items()
+            if "LEVEL2_SURFACE_REFLECTANCE_PARAMETERS.REFLECTANCE_ADD_BAND_" in k
+        ]
+        thermal_mult = [
+            float(v) for k, v in selected.items()
+            if "LEVEL2_SURFACE_TEMPERATURE_PARAMETERS.TEMPERATURE_MULT_BAND_ST_B10" in k
+        ]
+        thermal_add = [
+            float(v) for k, v in selected.items()
+            if "LEVEL2_SURFACE_TEMPERATURE_PARAMETERS.TEMPERATURE_ADD_BAND_ST_B10" in k
+        ]
+        ok = (
+            len(reflectance_mult) == 7 and all(abs(x - 0.0000275) < 1e-12 for x in reflectance_mult)
+            and len(reflectance_add) == 7 and all(abs(x + 0.2) < 1e-12 for x in reflectance_add)
+            and thermal_mult == [0.00341802] and thermal_add == [149.0]
+        )
+        return {
+            "status": "EXPECTED_METADATA_PARAMETERS_PRESENT" if ok else "METADATA_PARAMETERS_REQUIRE_REVIEW",
+            "validated": False,
+            "metadata_consistent_with_expected_c2_l2_values": ok,
+            "surface_reflectance_multipliers": reflectance_mult,
+            "surface_reflectance_additive_offsets": reflectance_add,
+            "surface_temperature_multiplier": thermal_mult,
+            "surface_temperature_additive_offset_kelvin": thermal_add,
+            "note": "Metadata parameter presence/consistency only; no independent radiometric validation performed."
+        }
+    except Exception as exc:
+        return {"status": "METADATA_PARSE_INCOMPLETE", "validated": False, "error": str(exc)}
 
 def search_collection(collection: str, config: dict) -> list[dict]:
     body = {
@@ -179,6 +248,9 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
         item = planetary_computer.sign(Item.from_dict(raw))
         out["available_asset_keys"] = sorted(item.assets.keys())
         out["product_radiometry_metadata"] = inspect_product_metadata(item, collection)
+        out["radiometry_metadata_gate"] = evaluate_radiometry_metadata(
+            collection, out["product_radiometry_metadata"]
+        )
         props = raw.get("properties", {})
         out["metadata"] = {
             "datetime": props.get("datetime"),
