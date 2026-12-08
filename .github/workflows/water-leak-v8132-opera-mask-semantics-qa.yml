@@ -3,7 +3,7 @@ name: ADI WATER LEAK FINDER - V8.13.2 OPERA Mask Semantics QA
 on:
   push:
     branches:
-      - water-leak-v8132-opera-mask-semantics-qa
+      - water-leak-v8132b-asf-retry-report-fix
     paths:
       - "tests/water-leak-v8132-opera-mask-semantics-qa.py"
       - "tests/water-leak-v813-asf-opera-native-raster-auth-qa.py"
@@ -40,14 +40,14 @@ jobs:
       - name: Validate OPERA mask semantics from raster metadata
         run: |
           set -o pipefail
-          python tests/water-leak-v8132-opera-mask-semantics-qa.py 2>&1 | tee v8132-opera-mask-semantics-qa.log
+          python tests/water-leak-v8132-opera-mask-semantics-qa.py 2>&1 | tee v8132b-opera-mask-retry-report-fix.log
       - name: Upload validation report
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: v8132-opera-mask-semantics-qa-${{ github.run_id }}
           path: |
-            v8132-opera-mask-semantics-qa.json
+            v8132b-opera-mask-retry-report-fix.json
             v8132-opera-mask-semantics-qa.log
           if-no-files-found: warn
           retention-days: 90
