@@ -46,6 +46,8 @@ jobs:
             echo "- Branch: `water-leak-v813-live-catalog-discovery`"
             echo "- Sources: Sentinel-1 RTC, NISAR ASF DAAC, Sentinel-2 L2A, Landsat C2 L2, ESA Swarm HAPI"
             echo "- Mode: read-only catalogue discovery"
+            echo "- Transient HTTP/network failures: bounded retries with backoff"
+            echo "- NISAR ASF HTTP 5xx after retries: reported as temporarily unavailable; other sources continue"
             echo "- Product radiometric/geometric validation: not performed"
             echo "- Production deployment: not configured"
             echo "- GPS candidates: disabled"
