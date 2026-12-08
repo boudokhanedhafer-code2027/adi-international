@@ -158,12 +158,18 @@ def evaluate_radiometry_metadata(collection: str, metadata_result: dict) -> dict
         try:
             quant = float(values.get("BOA_QUANTIFICATION_VALUE"))
             offsets = values.get("BOA_ADD_OFFSET_ENTRIES", [])
+            offset_by_band = {
+                str(x.get("band_id")): float(x["value"])
+                for x in offsets
+                if x.get("band_id") is not None and x.get("value") not in (None, "")
+            }
+            required_band_offsets = {band: offset_by_band.get(band) for band in ("3", "7")}
             offset_values = [float(x["value"]) for x in offsets if x.get("value") not in (None, "")]
             ok = (
                 abs(quant - 10000.0) < 1e-9
-                and len(offset_values) >= 1
-                and all(abs(x + 1000.0) < 1e-9 for x in offset_values)
-                and values.get("PROCESSING_BASELINE") == "05.13"
+                and all(v is not None and abs(v + 1000.0) < 1e-9
+                        for v in required_band_offsets.values())
+                and bool(values.get("PROCESSING_BASELINE"))
             )
             return {
                 "status": "EXPECTED_METADATA_PARAMETERS_PRESENT" if ok else "METADATA_PARAMETERS_REQUIRE_REVIEW",
@@ -172,6 +178,7 @@ def evaluate_radiometry_metadata(collection: str, metadata_result: dict) -> dict
                 "processing_baseline": values.get("PROCESSING_BASELINE"),
                 "boa_quantification_value": quant,
                 "boa_add_offset_values_found": offset_values,
+                "required_band_offsets_B04_B08": required_band_offsets,
                 "note": "Metadata parameter presence/consistency only; no independent radiometric validation performed."
             }
         except Exception as exc:
@@ -235,11 +242,28 @@ def _stats(values: np.ndarray) -> dict:
     return {"count": int(finite.size), "min": float(finite.min()),
             "max": float(finite.max()), "mean": float(finite.mean())}
 
-def scaled_value_qa(item, collection: str) -> dict:
-    """Apply product scale/offset to small native samples; never mix sensors."""
+def scaled_value_qa(item, collection: str, metadata_result: dict | None = None) -> dict:
+    """Apply acquisition metadata scale/offset to small native samples; never mix sensors."""
     try:
+        metadata = (metadata_result or {}).get("selected_metadata", {})
+        if (metadata_result or {}).get("status") != "READ_OK":
+            return {"status": "SCALED_SAMPLE_VALUES_NOT_COMPUTED_METADATA_UNAVAILABLE",
+                    "radiometric_validation": "NOT_VALIDATED"}
         if collection == "sentinel-2-l2a":
-            out = {"status": "SCALED_SAMPLE_VALUES_COMPUTED", "sensor": "Sentinel-2 L2A"}
+            quant = float(metadata.get("BOA_QUANTIFICATION_VALUE"))
+            offsets = {
+                str(x.get("band_id")): float(x["value"])
+                for x in metadata.get("BOA_ADD_OFFSET_ENTRIES", [])
+                if x.get("band_id") is not None and x.get("value") not in (None, "")
+            }
+            band_ids = {"B04": "3", "B08": "7"}
+            if quant <= 0 or any(band_ids[b] not in offsets for b in band_ids):
+                return {"status": "SCALED_SAMPLE_VALUES_NOT_COMPUTED_METADATA_INCOMPLETE",
+                        "required_band_ids": band_ids, "available_offset_band_ids": sorted(offsets),
+                        "radiometric_validation": "NOT_VALIDATED"}
+            out = {"status": "SCALED_SAMPLE_VALUES_COMPUTED", "sensor": "Sentinel-2 L2A",
+                   "quantification_value": quant,
+                   "metadata_band_offsets": {band: offsets[bid] for band, bid in band_ids.items()}}
             for band in ("B04", "B08"):
                 asset = item.assets.get(band)
                 if asset is None:
@@ -247,13 +271,23 @@ def scaled_value_qa(item, collection: str) -> dict:
                 raw, grid = _read_native_window(asset.href)
                 dn = np.asarray(raw.filled(0), dtype=np.float64)
                 valid = (~np.ma.getmaskarray(raw)) & (dn != 0)
-                out[band] = {"native_grid": grid, "formula": "(DN - 1000) / 10000",
+                offset = offsets[band_ids[band]]
+                out[band] = {"native_grid": grid, "formula": f"(DN + {offset}) / {quant}",
                              "valid_nonfill_sample_pixels": int(valid.sum()),
-                             "scaled_surface_reflectance": _stats((dn[valid] - 1000.0) / 10000.0)}
+                             "scaled_surface_reflectance": _stats((dn[valid] + offset) / quant)}
             out["mask_note"] = "SCL 20 m classes remain independent; no resampling/alignment to 10 m B04/B08."
             out["radiometric_validation"] = "NOT_VALIDATED"
             return out
-
+        def metadata_number(suffix: str) -> float:
+            matches = [v for k, v in metadata.items() if str(k).upper().endswith(suffix)]
+            if len(matches) != 1:
+                raise ValueError(f"expected one MTL metadata value ending with {suffix}; found {len(matches)}")
+            return float(matches[0])
+        factors = {
+            "red": (metadata_number("REFLECTANCE_MULT_BAND_4"), metadata_number("REFLECTANCE_ADD_BAND_4"), "surface_reflectance"),
+            "nir08": (metadata_number("REFLECTANCE_MULT_BAND_5"), metadata_number("REFLECTANCE_ADD_BAND_5"), "surface_reflectance"),
+            "lwir11": (metadata_number("TEMPERATURE_MULT_BAND_ST_B10"), metadata_number("TEMPERATURE_ADD_BAND_ST_B10"), "kelvin"),
+        }
         names = ("red", "nir08", "lwir11", "qa_pixel", "qa_radsat")
         arrays, grids = {}, {}
         for name in names:
@@ -273,33 +307,32 @@ def scaled_value_qa(item, collection: str) -> dict:
         qa_clear = ((qa & (1 << 6)) != 0) & ((qa & reject) == 0) & (sat == 0)
         out = {"status": "SCALED_SAMPLE_VALUES_COMPUTED", "sensor": "Landsat Collection 2 Level-2",
                "native_grid": grids["red"], "qa_clear_unsaturated_pixels": int(qa_clear.sum()),
-               "qa_mask": "QA_PIXEL bit 6 set; bits 1-5 clear; QA_RADSAT zero; DN fill zero excluded"}
-        for band, mult, offset, formula, units in (
-            ("red", 0.0000275, -0.2, "DN * 0.0000275 - 0.2", "surface_reflectance"),
-            ("nir08", 0.0000275, -0.2, "DN * 0.0000275 - 0.2", "surface_reflectance"),
-            ("lwir11", 0.00341802, 149.0, "DN * 0.00341802 + 149", "kelvin")):
+               "qa_mask": "QA_PIXEL bit 6 set; bits 1-5 clear; QA_RADSAT zero; DN fill zero excluded",
+               "metadata_scale_factors_used": factors}
+        for band in ("red", "nir08", "lwir11"):
+            mult, offset, units = factors[band]
             valid = qa_clear & (~np.ma.getmaskarray(arrays[band])) & (raw[band] != 0)
-            out[band] = {"formula": formula, "units": units,
+            out[band] = {"formula": f"DN * {mult} + {offset}", "units": units,
                          "valid_qa_clear_nonfill_pixels": int(valid.sum()),
                          "scaled_values": _stats(raw[band][valid] * mult + offset)}
         common = (qa_clear & (~np.ma.getmaskarray(arrays["red"])) &
                   (~np.ma.getmaskarray(arrays["nir08"])) &
                   (raw["red"] != 0) & (raw["nir08"] != 0))
-        red = raw["red"][common] * 0.0000275 - 0.2
-        nir = raw["nir08"][common] * 0.0000275 - 0.2
+        red_mult, red_add, _ = factors["red"]
+        nir_mult, nir_add, _ = factors["nir08"]
+        red = raw["red"][common] * red_mult + red_add
+        nir = raw["nir08"][common] * nir_mult + nir_add
         denom = nir + red
         good = np.isfinite(denom) & (np.abs(denom) > 1e-12)
         ndvi = (nir[good] - red[good]) / denom[good]
         out["ndvi"] = {"status": "WITHIN_THIS_LANDSAT_SCENE_ONLY",
                        "common_valid_pixels": int(common.sum()),
-                       "finite_nonzero_denominator_pixels": int(good.sum()),
-                       "values": _stats(ndvi)}
+                       "finite_nonzero_denominator_pixels": int(good.sum()), "values": _stats(ndvi)}
         out["radiometric_validation"] = "NOT_VALIDATED"
         return out
     except Exception as exc:
         return {"status": "SCALED_SAMPLE_QA_FAILED",
-                "error": f"{type(exc).__name__}: {exc}",
-                "radiometric_validation": "NOT_VALIDATED"}
+                "error": f"{type(exc).__name__}: {exc}", "radiometric_validation": "NOT_VALIDATED"}
 
 
 def inspect_native_grids(item, collection: str) -> dict:
@@ -391,7 +424,7 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
         out["radiometry_metadata_gate"] = evaluate_radiometry_metadata(
             collection, out["product_radiometry_metadata"]
         )
-        out["scaled_value_qa"] = scaled_value_qa(item, collection)
+        out["scaled_value_qa"] = scaled_value_qa(item, collection, out["product_radiometry_metadata"])
         out["native_grid_qa"] = inspect_native_grids(item, collection)
         props = raw.get("properties", {})
         out["metadata"] = {
@@ -417,6 +450,17 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
                     out["assets"][name]["resolution_matches_expectation"] = all(
                         abs(v - expected) <= 0.05 for v in out["assets"][name]["pixel_size"]
                     )
+        if collection == "sentinel-2-l2a":
+            scl_counts = out["assets"].get("SCL", {}).get("qa_interpretation_counts") or {}
+            surface_classes = sum(scl_counts.get(k, 0) for k in ("vegetation", "bare_soils", "water"))
+            total_scl = sum(scl_counts.values())
+            out["local_scl_context"] = {
+                "sample_pixels": total_scl,
+                "class_4_5_6_pixels": surface_classes,
+                "class_4_5_6_fraction": (surface_classes / total_scl) if total_scl else None,
+                "spectral_samples_cloud_masked": False,
+                "note": "SCL 20 m classes are reported independently; they are not resampled or applied to 10 m B04/B08 statistics."
+            }
     except Exception as exc:
         out["catalogue_status"] = "ERROR"
         out["error"] = f"{type(exc).__name__}: {exc}"
@@ -478,7 +522,8 @@ def main() -> int:
         "decision": "SCALED_SAMPLE_VALUES_COMPUTED_FULL_RADIOMETRIC_AND_GEOMETRIC_QA_STILL_REQUIRED",
         "limitations": [
             "A maximum of four candidates per collection were inspected after STAC footprint intersection with the configured pilot centre and the collection-specific cloud ceiling.",
-            "STAC footprint intersection confirms scene geometry covers the pilot centre; scene-wide cloud metadata is a filter/ranking aid, while local QA flags govern sample suitability.",
+            "STAC footprint intersection confirms scene geometry covers the pilot centre. Only the first STAC response page (limit 100) was ranked; archive-wide cloud ranking is not established.",
+            "Scene-wide cloud metadata is only a filter/ranking aid. Sentinel-2 SCL local classes are reported separately and are not applied to 10 m reflectance statistics because no resampling/alignment is performed.",
             "Only small native asset windows were sampled; full-scene validity is not established.",
             "Asset access and valid pixels do not validate radiometric calibration or atmospheric correction.",
             "Scaled values use metadata factors on small native pilot windows only; this is not full-scene or independent radiometric validation.",
@@ -494,13 +539,19 @@ def main() -> int:
     with open("v813-optical-asset-preflight.json", "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
     for collection, summary in search_summary.items():
-        print(f"{collection}: search={summary['search_status']}, items inspected={summary.get('items_returned_in_bbox_and_period', 0)}")
+        print(f"{collection}: search={summary['search_status']}, items inspected={summary.get('items_returned_covering_pilot_centre_and_period', 0)}")
     for r in results:
         print(f"{r['collection']} / {r['item_id']}: {r['catalogue_status']} cloud={r.get('metadata', {}).get('eo_cloud_cover')}")
         for name, asset in r.get("assets", {}).items():
             print(f"  {name}: {asset['status']}; valid sample pixels={asset.get('valid_sample_pixels')}; QA={asset.get('qa_interpretation_counts')}")
     print("Radiometry: NOT_VALIDATED; geometry: NOT_VALIDATED; cross-sensor pixel fusion: DISABLED; GPS: DISABLED")
-    return 0 if all(v.get("search_status") == "OK" for v in search_summary.values()) else 1
+    asset_gate_ok = all(
+        checks[collection]["scenes_inspected"] > 0
+        and checks[collection]["scenes_with_all_assets_opened"] > 0
+        and checks[collection]["scenes_with_valid_pilot_samples"] > 0
+        for collection in COLLECTION_CONFIG
+    )
+    return 0 if all(v.get("search_status") == "OK" for v in search_summary.values()) and asset_gate_ok else 1
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -35,6 +35,11 @@ jobs:
         run: python -m py_compile tests/water-leak-v813-optical-asset-preflight.py
       - name: Inspect Sentinel-2 and Landsat native assets
         run: python tests/water-leak-v813-optical-asset-preflight.py
+      - name: Validate machine-readable report
+        if: always()
+        run: |
+          test -s v813-optical-asset-preflight.json
+          python -c "import json; json.load(open('v813-optical-asset-preflight.json', encoding='utf-8'))"
       - name: Publish QA summary
         if: always()
         run: |
@@ -44,6 +49,7 @@ jobs:
             echo "- Scope: read-only asset access and pilot-centre windows"
             echo "- Cross-sensor pixel arithmetic: prohibited"
             echo "- Calibration/co-registration: not performed"
+            echo "- Sentinel-2 SCL: reported independently; not applied to 10 m bands"
             echo "- GPS candidates: disabled"
             echo "- Production deployment: not configured"
           } >> "$GITHUB_STEP_SUMMARY"
