@@ -206,3 +206,5 @@ if __name__=="__main__":
   OUT.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
   print(json.dumps(report,indent=2,ensure_ascii=False))
  raise SystemExit(code)
+
+# Revision: trigger isolated V8.13.2 metadata semantics validation.
