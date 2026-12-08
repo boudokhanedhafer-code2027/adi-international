@@ -468,14 +468,40 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
                     )
         if collection == "sentinel-2-l2a":
             scl_counts = out["assets"].get("SCL", {}).get("qa_interpretation_counts") or {}
-            surface_classes = sum(scl_counts.get(k, 0) for k in ("vegetation", "bare_soils", "water"))
             total_scl = sum(scl_counts.values())
+            surface_classes = sum(
+                scl_counts.get(k, 0) for k in ("vegetation", "bare_soils", "water")
+            )
+            cloud_shadow_classes = sum(
+                scl_counts.get(k, 0) for k in (
+                    "cloud_shadows", "cloud_low_probability_or_unclassified",
+                    "cloud_medium_probability", "cloud_high_probability", "thin_cirrus"
+                )
+            )
+            surface_fraction = surface_classes / total_scl if total_scl else None
+            cloud_shadow_fraction = cloud_shadow_classes / total_scl if total_scl else None
+            if surface_fraction is None:
+                local_status = "SCL_SAMPLE_UNAVAILABLE"
+            elif surface_fraction >= 0.70 and cloud_shadow_fraction <= 0.10:
+                local_status = "SURFACE_DOMINANT_LOCAL_SAMPLE"
+            elif cloud_shadow_fraction >= 0.50:
+                local_status = "CLOUD_SHADOW_DOMINATED_LOCAL_SAMPLE"
+            else:
+                local_status = "MIXED_OR_LOW_CONFIDENCE_LOCAL_SAMPLE"
             out["local_scl_context"] = {
                 "sample_pixels": total_scl,
-                "class_4_5_6_pixels": surface_classes,
-                "class_4_5_6_fraction": (surface_classes / total_scl) if total_scl else None,
+                "surface_classes_4_5_6_pixels": surface_classes,
+                "surface_classes_4_5_6_fraction": surface_fraction,
+                "cloud_shadow_class_pixels": cloud_shadow_classes,
+                "cloud_shadow_class_fraction": cloud_shadow_fraction,
+                "local_screening_status": local_status,
+                "screening_thresholds_are_heuristic": True,
                 "spectral_samples_cloud_masked": False,
-                "note": "SCL 20 m classes are reported independently; they are not resampled or applied to 10 m B04/B08 statistics."
+                "note": (
+                    "Local 20 m SCL screening only. It does not validate radiometry, "
+                    "does not mask or resample 10 m B04/B08, and cannot establish "
+                    "scene-wide cloud conditions."
+                )
             }
     except Exception as exc:
         out["catalogue_status"] = "ERROR"
