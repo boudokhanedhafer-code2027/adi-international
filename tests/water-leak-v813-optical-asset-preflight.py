@@ -46,6 +46,32 @@ def sample_asset(href: str, name: str) -> dict:
                 r0 = max(0, min(row - height // 2, ds.height - height))
                 arr = ds.read(1, window=Window(c0, r0, width, height), masked=True)
                 values = np.asarray(arr.compressed())
+                unique_values, unique_counts = np.unique(values, return_counts=True)
+                value_histogram = {str(int(v)): int(c) for v, c in zip(unique_values, unique_counts)}
+                qa_interpretation = None
+                if name == "SCL":
+                    scl_names = {
+                        0: "no_data", 1: "saturated_or_defective", 2: "dark_area_pixels",
+                        3: "cloud_shadows", 4: "vegetation", 5: "bare_soils",
+                        6: "water", 7: "cloud_low_probability_or_unclassified",
+                        8: "cloud_medium_probability", 9: "cloud_high_probability",
+                        10: "thin_cirrus", 11: "snow_or_ice"
+                    }
+                    qa_interpretation = {
+                        scl_names.get(int(v), f"class_{int(v)}"): int(c)
+                        for v, c in zip(unique_values, unique_counts)
+                    }
+                elif name == "qa_pixel":
+                    bit_names = {
+                        "dilated_cloud": 1, "cirrus": 2, "cloud": 3,
+                        "cloud_shadow": 4, "snow": 5, "clear": 6, "water": 7
+                    }
+                    qa_interpretation = {
+                        flag: int(np.count_nonzero((values.astype(np.uint16) & (1 << bit)) != 0))
+                        for flag, bit in bit_names.items()
+                    }
+                elif name == "qa_radsat":
+                    qa_interpretation = {"nonzero_saturated_pixels": int(np.count_nonzero(values != 0))}
                 result.update({
                     "status": "OPEN_AND_READ_OK",
                     "driver": ds.driver,
@@ -58,7 +84,9 @@ def sample_asset(href: str, name: str) -> dict:
                     "pilot_pixel": {"row": row, "col": col},
                     "sample_shape": [height, width],
                     "valid_sample_pixels": int(values.size),
-                    "sample_unique_values": [int(v) for v in np.unique(values)[:32]] if name == "SCL" or name.startswith("qa_") else None,
+                    "sample_unique_values": [int(v) for v in unique_values[:32]] if name == "SCL" or name.startswith("qa_") else None,
+                    "sample_value_histogram": value_histogram if name == "SCL" or name.startswith("qa_") else None,
+                    "qa_interpretation_counts": qa_interpretation,
                     "sample_min": float(values.min()) if values.size else None,
                     "sample_max": float(values.max()) if values.size else None,
                     "scale": ds.scales[0] if ds.scales else None,
