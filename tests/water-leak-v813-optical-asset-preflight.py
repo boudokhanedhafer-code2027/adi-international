@@ -279,9 +279,25 @@ def scaled_value_qa(item, collection: str, metadata_result: dict | None = None) 
             out["radiometric_validation"] = "NOT_VALIDATED"
             return out
         def metadata_number(suffix: str) -> float:
-            matches = [v for k, v in metadata.items() if str(k).upper().endswith(suffix)]
+            # Landsat MTL JSON contains both Level-1 and Level-2 parameter
+            # groups. Select only the Level-2 group appropriate to the band;
+            # suffix-only matching can incorrectly count both generations.
+            suffix = suffix.upper()
+            parameter_group = (
+                "LEVEL2_SURFACE_REFLECTANCE_PARAMETERS."
+                if suffix.startswith("REFLECTANCE_")
+                else "LEVEL2_SURFACE_TEMPERATURE_PARAMETERS."
+            )
+            matches = [
+                value for key, value in metadata.items()
+                if parameter_group in str(key).upper()
+                and str(key).upper().endswith(suffix)
+            ]
             if len(matches) != 1:
-                raise ValueError(f"expected one MTL metadata value ending with {suffix}; found {len(matches)}")
+                raise ValueError(
+                    f"expected one Level-2 MTL metadata value in {parameter_group} "
+                    f"ending with {suffix}; found {len(matches)}"
+                )
             return float(matches[0])
         factors = {
             "red": (metadata_number("REFLECTANCE_MULT_BAND_4"), metadata_number("REFLECTANCE_ADD_BAND_4"), "surface_reflectance"),
