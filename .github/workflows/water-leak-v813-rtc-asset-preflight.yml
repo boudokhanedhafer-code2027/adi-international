@@ -1,0 +1,62 @@
+name: ADI WATER LEAK FINDER - V8.13 Sentinel-1 RTC asset preflight
+
+on:
+  push:
+    branches:
+      - water-leak-v813-rtc-asset-preflight
+    paths:
+      - "tests/water-leak-v813-rtc-asset-preflight.py"
+      - ".github/workflows/water-leak-v813-rtc-asset-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v813-rtc-asset-preflight
+  cancel-in-progress: false
+
+jobs:
+  rtc-asset-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout isolated RTC preflight branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install read-only STAC and raster dependencies
+        run: python -m pip install --disable-pip-version-check requests rasterio pystac planetary-computer
+
+      - name: Compile preflight script
+        run: python -m py_compile tests/water-leak-v813-rtc-asset-preflight.py
+
+      - name: Inspect Sentinel-1 RTC VV/VH assets and native grids
+        run: python tests/water-leak-v813-rtc-asset-preflight.py
+
+      - name: Publish QA summary
+        if: always()
+        run: |
+          {
+            echo "# V8.13 Sentinel-1 RTC asset preflight"
+            echo
+            echo "- Scope: read-only asset access and native-grid metadata"
+            echo "- Resampling/calibration/co-registration: not performed"
+            echo "- GPS candidates: disabled"
+            echo "- Production deployment: not configured"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload machine-readable preflight report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: v813-rtc-asset-preflight-${{ github.run_id }}
+          path: v813-rtc-asset-preflight.json
+          if-no-files-found: warn
+          retention-days: 90
