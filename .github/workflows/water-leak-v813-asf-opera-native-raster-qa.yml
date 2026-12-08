@@ -20,6 +20,8 @@ jobs:
   opera-native-raster-qa:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
     steps:
       - name: Checkout isolated V8.13 branch
         uses: actions/checkout@v5
