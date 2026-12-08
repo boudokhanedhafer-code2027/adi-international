@@ -50,7 +50,6 @@ jobs:
         with:
           name: v8136-units-calibration-evidence-audit-${{ github.run_id }}
           path: |
-            v8134-radiometric-geometric-audit.json
             v8136-units-calibration-evidence-audit.json
             v8136-units-calibration-evidence-audit.log
           if-no-files-found: warn
