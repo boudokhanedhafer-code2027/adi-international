@@ -1,0 +1,48 @@
+name: ADI WATER LEAK FINDER - V8.14 CalVal Table Schema Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v814-calval-table-schema-audit
+    paths:
+      - "tests/water-leak-v814-calval-table-schema-audit.py"
+      - ".github/workflows/water-leak-v814-calval-table-schema-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calval-table-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.14 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v814-calval-table-schema-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only audit dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v8138-acquisition-validation-applicability.py tests/water-leak-v814-calval-table-schema-audit.py
+      - name: Download archive and inspect CSV table schema
+        env:
+          EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+        run: |
+          set -o pipefail
+          python tests/water-leak-v814-calval-table-schema-audit.py 2>&1 | tee v814-calval-table-schema-audit.log
+      - name: Upload V8.14 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v814-calval-table-schema-audit-${{ github.run_id }}
+          path: |
+            v814-calval-table-schema-audit.json
+            v814-calval-table-schema-audit.log
+            v8138-acquisition-validation-applicability.json
+          if-no-files-found: warn
+          retention-days: 90
