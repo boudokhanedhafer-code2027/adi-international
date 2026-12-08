@@ -25,7 +25,7 @@ SWARM_STOP = os.getenv("SWARM_STOP", "2026-11-27T00:59:00Z")
 
 
 def fetch_json(url: str, method: str = "GET", payload: dict | None = None,
-               attempts: int = 3) -> dict:
+               attempts: int = 5) -> dict:
     """Fetch JSON with bounded retries for transient HTTP/network failures."""
     data = json.dumps(payload).encode() if payload is not None else None
     retryable_statuses = {408, 425, 429, 500, 502, 503, 504}
@@ -35,7 +35,7 @@ def fetch_json(url: str, method: str = "GET", payload: dict | None = None,
             url, data=data, method=method,
             headers={"Accept": "application/geo+json, application/json",
                      "Content-Type": "application/json",
-                     "User-Agent": "ADI-V813-readonly-discovery/1.1"},
+                     "User-Agent": "ADI-V813-readonly-discovery/1.2"},
         )
         try:
             with urllib.request.urlopen(request, timeout=45) as response:
