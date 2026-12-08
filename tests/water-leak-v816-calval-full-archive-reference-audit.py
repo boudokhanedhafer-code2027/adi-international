@@ -137,3 +137,5 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# V8.16 workflow-trigger commit: retain the read-only full-archive audit implementation.
