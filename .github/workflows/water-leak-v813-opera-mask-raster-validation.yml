@@ -51,3 +51,5 @@ jobs:
             v813-opera-mask-raster-validation.log
           if-no-files-found: warn
           retention-days: 90
+
+# Workflow revision: trigger isolated push validation after workflow registration.
