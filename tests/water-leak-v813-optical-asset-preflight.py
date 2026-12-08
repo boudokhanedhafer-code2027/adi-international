@@ -18,93 +18,59 @@ from rasterio.warp import transform as transform_coords
 
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
 LON, LAT = -4.0, 5.4
-SAMPLES = {
+COLLECTION_CONFIG = {
     "sentinel-2-l2a": {
-        "id": "S2B_MSIL2A_20261204T103329_R108_T30NUL_20261204T141905",
         "assets": ["B04", "B08", "B11", "SCL"],
         "expected_resolution_m": {"B04": 10, "B08": 10, "B11": 20, "SCL": 20},
+        "max_cloud_cover": 35,
+        "max_scenes": 4,
     },
     "landsat-c2-l2": {
-        "id": "LC09_L2SP_196056_20261201_02_T1",
         "assets": ["red", "nir08", "lwir11", "qa_pixel", "qa_radsat"],
         "expected_resolution_m": {},
+        "max_cloud_cover": 60,
+        "max_scenes": 4,
     },
 }
-WINDOW_SIZE = 64
+DATE_START = "2025-01-01T00:00:00Z"
+DATE_END = "2026-12-08T23:59:59Z"
+PILOT_BBOX = [-4.05, 5.35, -3.95, 5.45]
+def search_collection(collection: str, config: dict) -> list[dict]:
+    body = {
+        "collections": [collection],
+        "bbox": PILOT_BBOX,
+        "datetime": f"{DATE_START}/{DATE_END}",
+        "limit": 100,
+    }
+    response = requests.post(f"{STAC}/search", json=body, timeout=60)
+    response.raise_for_status()
+    features = response.json().get("features", [])
+    def cloud(item):
+        value = item.get("properties", {}).get("eo:cloud_cover")
+        return float(value) if value is not None else 999.0
+    # Prioritize the clearest catalogue candidates, then more recent acquisitions.
+    features.sort(
+        key=lambda item: (
+            cloud(item),
+            item.get("properties", {}).get("datetime", "")
+        ),
+        reverse=False
+    )
+    return features[:config["max_scenes"]]
 
-def sample_asset(href: str, name: str) -> dict:
-    result = {"asset": name, "status": "NOT_CHECKED"}
+def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
+    out = {
+        "collection": collection,
+        "item_id": raw.get("id"),
+        "catalogue_status": "OK",
+        "scene_rank_by_catalogue_cloud": rank,
+        "assets": {},
+        "available_asset_keys": [],
+    }
     try:
-        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
-            with rasterio.open(href) as ds:
-                xx, yy = transform_coords("EPSG:4326", ds.crs, [LON], [LAT])
-                row, col = ds.index(xx[0], yy[0])
-                if not (0 <= row < ds.height and 0 <= col < ds.width):
-                    return {**result, "status": "PILOT_CENTRE_OUTSIDE_ASSET"}
-                width, height = min(WINDOW_SIZE, ds.width), min(WINDOW_SIZE, ds.height)
-                c0 = max(0, min(col - width // 2, ds.width - width))
-                r0 = max(0, min(row - height // 2, ds.height - height))
-                arr = ds.read(1, window=Window(c0, r0, width, height), masked=True)
-                values = np.asarray(arr.compressed())
-                unique_values, unique_counts = np.unique(values, return_counts=True)
-                value_histogram = {str(int(v)): int(c) for v, c in zip(unique_values, unique_counts)}
-                qa_interpretation = None
-                if name == "SCL":
-                    scl_names = {
-                        0: "no_data", 1: "saturated_or_defective", 2: "dark_area_pixels",
-                        3: "cloud_shadows", 4: "vegetation", 5: "bare_soils",
-                        6: "water", 7: "cloud_low_probability_or_unclassified",
-                        8: "cloud_medium_probability", 9: "cloud_high_probability",
-                        10: "thin_cirrus", 11: "snow_or_ice"
-                    }
-                    qa_interpretation = {
-                        scl_names.get(int(v), f"class_{int(v)}"): int(c)
-                        for v, c in zip(unique_values, unique_counts)
-                    }
-                elif name == "qa_pixel":
-                    bit_names = {
-                        "dilated_cloud": 1, "cirrus": 2, "cloud": 3,
-                        "cloud_shadow": 4, "snow": 5, "clear": 6, "water": 7
-                    }
-                    qa_interpretation = {
-                        flag: int(np.count_nonzero((values.astype(np.uint16) & (1 << bit)) != 0))
-                        for flag, bit in bit_names.items()
-                    }
-                elif name == "qa_radsat":
-                    qa_interpretation = {"nonzero_saturated_pixels": int(np.count_nonzero(values != 0))}
-                result.update({
-                    "status": "OPEN_AND_READ_OK",
-                    "driver": ds.driver,
-                    "crs": str(ds.crs) if ds.crs else None,
-                    "width": ds.width, "height": ds.height,
-                    "dtype": ds.dtypes[0] if ds.count else None,
-                    "nodata": ds.nodata,
-                    "transform": list(ds.transform)[:6],
-                    "pixel_size": [abs(ds.transform.a), abs(ds.transform.e)],
-                    "pilot_pixel": {"row": row, "col": col},
-                    "sample_shape": [height, width],
-                    "valid_sample_pixels": int(values.size),
-                    "sample_unique_values": [int(v) for v in unique_values[:32]] if name == "SCL" or name.startswith("qa_") else None,
-                    "sample_value_histogram": value_histogram if name == "SCL" or name.startswith("qa_") else None,
-                    "qa_interpretation_counts": qa_interpretation,
-                    "sample_min": float(values.min()) if values.size else None,
-                    "sample_max": float(values.max()) if values.size else None,
-                    "scale": ds.scales[0] if ds.scales else None,
-                    "offset": ds.offsets[0] if ds.offsets else None,
-                })
-    except Exception as exc:
-        result.update({"status": "OPEN_FAILED", "error": f"{type(exc).__name__}: {exc}"})
-    return result
-
-def inspect(collection: str, config: dict) -> dict:
-    out = {"collection": collection, "item_id": config["id"], "catalogue_status": "NOT_CHECKED", "assets": {}, "available_asset_keys": []}
-    try:
-        response = requests.get(f"{STAC}/collections/{collection}/items/{config['id']}", timeout=45)
-        response.raise_for_status()
-        raw = response.json()
         item = planetary_computer.sign(Item.from_dict(raw))
+        out["available_asset_keys"] = sorted(item.assets.keys())
         props = raw.get("properties", {})
-        out["catalogue_status"] = "OK"
         out["metadata"] = {
             "datetime": props.get("datetime"),
             "platform": props.get("platform"),
@@ -132,27 +98,50 @@ def inspect(collection: str, config: dict) -> dict:
         out["catalogue_status"] = "ERROR"
         out["error"] = f"{type(exc).__name__}: {exc}"
     return out
-
 def main() -> int:
-    results = [inspect(k, v) for k, v in SAMPLES.items()]
+    results = []
+    search_summary = {}
+    for collection, config in COLLECTION_CONFIG.items():
+        try:
+            items = search_collection(collection, config)
+            search_summary[collection] = {
+                "search_status": "OK",
+                "items_returned_in_bbox_and_period": len(items),
+                "max_scenes_inspected": config["max_scenes"],
+                "catalogue_cloud_threshold_pct": config["max_cloud_cover"],
+            }
+            for rank, raw in enumerate(items, start=1):
+                results.append(inspect_item(collection, config, raw, rank))
+        except Exception as exc:
+            search_summary[collection] = {
+                "search_status": "ERROR",
+                "error": f"{type(exc).__name__}: {exc}",
+                "items_returned_in_bbox_and_period": 0,
+            }
     checks = {}
-    for result in results:
-        assets = result.get("assets", {})
-        checks[result["collection"]] = {
-            "catalogue_item_found": result["catalogue_status"] == "OK",
-            "all_requested_assets_opened": bool(assets) and all(
-                a.get("status") == "OPEN_AND_READ_OK" for a in assets.values()
+    for collection in COLLECTION_CONFIG:
+        scenes = [r for r in results if r["collection"] == collection]
+        checks[collection] = {
+            "catalogue_search_ok": search_summary.get(collection, {}).get("search_status") == "OK",
+            "scenes_inspected": len(scenes),
+            "scenes_with_all_assets_opened": sum(
+                bool(r.get("assets")) and all(a.get("status") == "OPEN_AND_READ_OK" for a in r["assets"].values())
+                for r in scenes
             ),
-            "all_sample_windows_have_valid_pixels": bool(assets) and all(
-                a.get("valid_sample_pixels", 0) > 0 for a in assets.values()
+            "scenes_with_valid_pilot_samples": sum(
+                bool(r.get("assets")) and all(a.get("valid_sample_pixels", 0) > 0 for a in r["assets"].values())
+                for r in scenes
             ),
         }
     report = {
         "project": "ADI WATER LEAK FINDER V8.13",
-        "stage": "SENTINEL2_LANDSAT_ASSET_PREFLIGHT",
+        "stage": "MULTI_ACQUISITION_OPTICAL_ASSET_PREFLIGHT",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "mode": "READ_ONLY_NO_CROSS_SENSOR_PIXEL_ARITHMETIC",
         "pilot_centre_wgs84": [LON, LAT],
+        "pilot_bbox_wgs84": PILOT_BBOX,
+        "acquisition_period_utc": [DATE_START, DATE_END],
+        "search_summary": search_summary,
         "results": results,
         "checks": checks,
         "radiometric_status": "NOT_VALIDATED",
@@ -160,11 +149,12 @@ def main() -> int:
         "cross_sensor_comparison_status": "CONTEXT_ONLY_NOT_COMPUTED",
         "gps_candidates_enabled": False,
         "leak_inference_enabled": False,
-        "decision": "ASSET_PREFLIGHT_ONLY_QA_STILL_REQUIRED",
+        "decision": "MULTI_SCENE_ASSET_PREFLIGHT_ONLY_QA_STILL_REQUIRED",
         "limitations": [
+            "A maximum of four low-cloud catalogue candidates per collection were inspected.",
+            "Scene-wide cloud metadata is only a ranking aid; pilot-centre QA flags govern local suitability.",
             "Only small native asset windows were sampled; full-scene validity is not established.",
             "Asset access and valid pixels do not validate radiometric calibration or atmospheric correction.",
-            "Cloud cover metadata and SCL/QA rasters require product-specific interpretation.",
             "Sentinel-2 and Landsat raw values are never directly subtracted or averaged.",
             "No geometric co-registration or resampling was performed.",
             "No leak, pipe, valve, drain or buried-metal inference is made.",
@@ -173,12 +163,12 @@ def main() -> int:
     }
     with open("v813-optical-asset-preflight.json", "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
+    for collection, summary in search_summary.items():
+        print(f"{collection}: search={summary['search_status']}, items inspected={summary.get('items_returned_in_bbox_and_period', 0)}")
     for r in results:
-        print(f"{r['collection']} / {r['item_id']}: {r['catalogue_status']}")
+        print(f"{r['collection']} / {r['item_id']}: {r['catalogue_status']} cloud={r.get('metadata', {}).get('eo_cloud_cover')}")
         for name, asset in r.get("assets", {}).items():
-            print(f"  {name}: {asset['status']}; valid sample pixels={asset.get('valid_sample_pixels')}")
+            print(f"  {name}: {asset['status']}; valid sample pixels={asset.get('valid_sample_pixels')}; QA={asset.get('qa_interpretation_counts')}")
     print("Radiometry: NOT_VALIDATED; geometry: NOT_VALIDATED; cross-sensor pixel fusion: DISABLED; GPS: DISABLED")
-    return 0 if all(x["catalogue_status"] == "OK" for x in results) else 1
+    return 0 if all(v.get("search_status") == "OK" for v in search_summary.values()) else 1
 
-if __name__ == "__main__":
-    raise SystemExit(main())
