@@ -79,6 +79,20 @@ def integer_grid_offset(ta,tb):
 
 def inspect_asset(url):
  if not url: raise ValueError("ASF catalogue item has no VV/VH GeoTIFF URL")
+ # Probe the actual asset endpoint first so Earthdata authorization/redirect failures
+ # are reported explicitly rather than being mistaken for corrupt GeoTIFF data.
+ with session.get(url,headers={"Range":"bytes=0-16383"},stream=True,
+                  allow_redirects=True,timeout=60) as response:
+  status=response.status_code
+  content_type=response.headers.get("Content-Type","")
+  final_host=requests.utils.urlparse(response.url).netloc
+  content_range=response.headers.get("Content-Range")
+  first=response.raw.read(16)
+  tiff_magic=first[:4] in (bytes((73,73,42,0)),bytes((77,77,0,42)))
+  response.close()
+  if status not in (200,206) or not tiff_magic:
+   raise RuntimeError("ASF asset HTTP probe failed: status={} content_type={} final_host={} content_range={} tiff_magic={}".format(
+    status,content_type,final_host,content_range,tiff_magic))
  # GDAL reads only requested byte ranges/windows; the complete GeoTIFF is not downloaded.
  with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                    GDAL_HTTP_MULTIRANGE="YES",GDAL_HTTP_MAX_RETRY="3",
