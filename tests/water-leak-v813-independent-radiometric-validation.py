@@ -74,6 +74,8 @@ def main():
         "independent_comparison_completed": False,
         "radiometric_calibration": "NOT_VALIDATED",
         "radiometric_gate_pass": False,
+        "independent_reference_inputs_available": False,
+        "radiometric_evidence_status": "NOT_PROVIDED_REQUIRES_AUDITABLE_REFERENCE_RASTER_AND_PROCESSING_LINEAGE",
         "gps_candidates_enabled": False,
         "metrics": None,
         "limitations": [
@@ -87,6 +89,8 @@ def main():
         validate_manifest(m["reference_manifest"])
         validate_manifest(m["candidate_manifest"])
         report["metrics"] = compare_files(m["reference_raster"], m["candidate_raster"])
+        report["independent_reference_inputs_available"] = True
+        report["radiometric_evidence_status"] = "COMPARISON_RECORDED_REQUIRES_SCIENTIFIC_REVIEW"
         report["execution_status"] = "COMPARISON_COMPLETED"
         report["decision"] = "COMPARISON_RECORDED_REQUIRES_SCIENTIFIC_REVIEW"
         report["independent_comparison_completed"] = True
