@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only OPERA mask metadata semantics QA; no mask application or GPS output."""
-import importlib.util, json, math
+import importlib.util, json, math, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -10,7 +10,7 @@ from rasterio.windows import from_bounds, Window
 from rasterio.warp import transform_bounds
 
 BASE = Path("tests/water-leak-v813-asf-opera-native-raster-auth-qa.py")
-OUT = Path("v8132-opera-mask-semantics-qa.json")
+OUT = Path("v8132b-opera-mask-retry-report-fix.json")
 spec = importlib.util.spec_from_file_location("base_qa", BASE)
 base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
@@ -19,7 +19,7 @@ TERMS = ("mask", "layover", "shadow", "static", "rfi", "noise", "quality", "vali
 TARGET_DATES = {"2026-11-11", "2026-11-23"}
 BURSTS = ("T037_078371_IW2", "T037_078370_IW2")
 report = {
- "version": "V8.13.2-OPERA-mask-semantics-qa-1.0",
+ "version": "V8.13.2b-OPERA-mask-semantics-qa-1.1",
  "mode": "READ_ONLY_RASTER_METADATA_AND_PIXEL_VALUE_QA",
  "generated_at_utc": None,
  "mask_rasters_downloaded_in_full": False,
@@ -88,7 +88,7 @@ def grid_relation(mask, ref):
   return {"aligned":False,"reason":"fractional pixel offset"}
  return {"aligned":True,"offset_pixels_mask_origin_in_reference":[int(round(dx)),int(round(dy))]}
 
-def inspect(url):
+def _inspect_once(url):
  signed=base.resolve_asset_url(url)
  with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MULTIRANGE="YES",
                    GDAL_HTTP_MAX_RETRY="3",GDAL_HTTP_RETRY_DELAY="1"):
@@ -122,6 +122,24 @@ def inspect(url):
     "minimum":float(np.min(finite)) if finite.size else None,
     "maximum":float(np.max(finite)) if finite.size else None
    }
+
+def inspect(url):
+ # Retry transient ASF/CDN failures; each attempt resolves a fresh signed URL.
+ attempts = 3
+ for attempt in range(attempts):
+  try:
+   return _inspect_once(url)
+  except Exception as exc:
+   message = str(exc)
+   transient = any(code in message for code in (
+    'status=429', 'status=500', 'status=502', 'status=503', 'status=504',
+    'HTTP response code 429', 'HTTP response code 500',
+    'HTTP response code 502', 'HTTP response code 503', 'HTTP response code 504'))
+   if not transient or attempt == attempts - 1:
+    raise
+   delay = 2 ** (attempt + 1)
+   print('Transient ASF access failure; retry {}/{} after {}s ({})'.format(attempt + 2, attempts, delay, type(exc).__name__))
+   time.sleep(delay)
 
 def main():
  rows=base.fetch_catalogue()
@@ -171,8 +189,11 @@ def main():
  semantics_validated=sum(1 for x in semantics_checked if x.get("validated"))
  report["summary"]={"catalogue_products":sum(len(b["matching_products"]) for b in report["products"]),
                     "mask_candidate_assets":total,"mask_rasters_opened_and_read":opened,
+                    "mask_assets_open_failed":sum(1 for b in report["products"] for p in b["matching_products"] for a in p["mask_assets"] if a["raster_status"]=="OPEN_OR_READ_FAILED"),
+                    "mask_semantics_checked":len(semantics_checked),
                     "mask_semantics_validated":semantics_validated,
-                    "mask_semantics_validation_failed":len(semantics_checked)-semantics_validated}
+                    "mask_semantics_validation_failed":sum(1 for x in semantics_checked if not x.get("validated")),
+                    "mask_semantics_not_checked":total-len(semantics_checked)}
  report["mask_semantics_validated"]=bool(opened) and semantics_validated==opened and total==4
  if not opened:
   report["decision"]="NO_MASK_RASTER_SUCCESSFULLY_VALIDATED"
