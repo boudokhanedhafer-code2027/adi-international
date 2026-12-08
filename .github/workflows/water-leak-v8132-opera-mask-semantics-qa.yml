@@ -6,7 +6,6 @@ on:
       - water-leak-v8132-opera-mask-semantics-qa
     paths:
       - "tests/water-leak-v8132-opera-mask-semantics-qa.py"
-      - "tests/water-leak-v8133-asf-opera-native-raster-auth-qa.py"
       - "tests/water-leak-v813-asf-opera-native-raster-auth-qa.py"
       - ".github/workflows/water-leak-v8132-opera-mask-semantics-qa.yml"
 
