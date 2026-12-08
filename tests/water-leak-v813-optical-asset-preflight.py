@@ -172,3 +172,5 @@ def main() -> int:
     print("Radiometry: NOT_VALIDATED; geometry: NOT_VALIDATED; cross-sensor pixel fusion: DISABLED; GPS: DISABLED")
     return 0 if all(v.get("search_status") == "OK" for v in search_summary.values()) else 1
 
+if __name__ == "__main__":
+    raise SystemExit(main())
