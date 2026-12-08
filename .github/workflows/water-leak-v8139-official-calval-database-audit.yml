@@ -1,4 +1,5 @@
 name: ADI WATER LEAK FINDER - V8.13.9 Official CalVal Database Audit
+# Re-run after correcting ZIP signature validation in the audit script.
 
 on:
   push:
