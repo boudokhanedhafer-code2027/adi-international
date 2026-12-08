@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.13 Multi-Sensor Comparison QA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - water-leak-v8.13-multisensor-comparison
+    paths:
+      - "water-leak-finder/multisensor/**"
+      - "tests/test_water_leak_v813_multisensor_comparison.py"
+      - "docs/V8.13-MULTISENSOR-COMPARISON.md"
+      - ".github/workflows/water-leak-v813-multisensor-comparison.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v813-multisensor-comparison-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  comparison-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated comparison branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Compile comparison module and tests
+        run: |
+          python -m py_compile water-leak-finder/multisensor/comparison.py
+          python -m py_compile tests/test_water_leak_v813_multisensor_comparison.py
+
+      - name: Run deterministic comparison and safety tests
+        run: python -m unittest discover -s tests -p 'test_water_leak_v813_multisensor_comparison.py' -v
+
+      - name: Publish QA summary
+        if: always()
+        run: |
+          {
+            echo "# V8.13 Multi-Sensor Comparison QA"
+            echo
+            echo "- Branch: \`water-leak-v8.13-multisensor-comparison\`"
+            echo "- Scope: metadata comparison only"
+            echo "- Production deployment: not configured"
+            echo "- GPS candidates: disabled"
+            echo "- Cross-sensor raw-pixel arithmetic: prohibited"
+          } >> "$GITHUB_STEP_SUMMARY"
