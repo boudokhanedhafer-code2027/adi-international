@@ -29,7 +29,7 @@ def probe(session, url):
             row["final_host"] = urlparse(response.url).hostname
             first_four = next(response.iter_content(chunk_size=4), b"")
             row["zip_signature_valid"] = first_four[:4] in (
-                b"PK\\x03\\x04", b"PK\\x05\\x06", b"PK\\x07\\x08"
+                b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"
             )
     except Exception as exc:
         row["request_error_type"] = type(exc).__name__
