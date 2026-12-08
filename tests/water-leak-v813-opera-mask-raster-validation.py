@@ -6,6 +6,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 import rasterio
 from affine import Affine
+from rasterio.windows import from_bounds, Window
+from rasterio.warp import transform_bounds
 
 BASE = Path("tests/water-leak-v813-asf-opera-native-raster-auth-qa.py")
 OUT = Path("v813-opera-mask-raster-validation.json")
@@ -63,7 +65,14 @@ def inspect(url):
  with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_MULTIRANGE="YES",
                    GDAL_HTTP_MAX_RETRY="3",GDAL_HTTP_RETRY_DELAY="1"):
   with rasterio.open(signed) as ds:
-   arr=ds.read(1,masked=True)
+   aoi=[-4.10, 5.37, -3.95, 5.50]
+   bounds=transform_bounds("EPSG:4326", ds.crs, *aoi, densify_pts=21)
+   win=from_bounds(*bounds, transform=ds.transform)
+   c0=max(0, math.floor(win.col_off)); r0=max(0, math.floor(win.row_off))
+   c1=min(ds.width, math.ceil(win.col_off+win.width)); r1=min(ds.height, math.ceil(win.row_off+win.height))
+   if c1<=c0 or r1<=r0:
+    raise ValueError("AOI does not intersect mask raster")
+   arr=ds.read(1, window=Window(c0,r0,c1-c0,r1-r0), masked=True)
    vals=arr.compressed()
    # Summarize categorical values without assigning meanings.
    import numpy as np
@@ -76,7 +85,7 @@ def inspect(url):
     "band_count":ds.count,"transform":list(ds.transform)[:6],
     "resolution":list(ds.res),"dtype":list(ds.dtypes),"nodata":ds.nodata,
     "scales":list(ds.scales),"offsets":list(ds.offsets),
-    "band1_tags":ds.tags(1),"dataset_tags":ds.tags(),
+    "band1_tags":ds.tags(1),"dataset_tags":ds.tags(),\n    "aoi_window_pixels":[c0,r0,c1-c0,r1-r0],
     "pixel_count_read":int(finite.size),
     "distinct_value_count":int(unique.size),
     "value_counts_top64":value_counts,
