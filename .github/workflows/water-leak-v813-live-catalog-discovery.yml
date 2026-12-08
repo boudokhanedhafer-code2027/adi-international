@@ -43,7 +43,7 @@ jobs:
           {
             echo "# V8.13 Live Multi-Sensor Catalogue Discovery"
             echo
-            echo "- Branch: `water-leak-v813-live-catalog-discovery`"
+            echo "- Branch: ${GITHUB_REF_NAME}"
             echo "- Sources: Sentinel-1 RTC, NISAR ASF DAAC, Sentinel-2 L2A, Landsat C2 L2, ESA Swarm HAPI"
             echo "- Mode: read-only catalogue discovery"
             echo "- Transient HTTP/network failures: bounded retries with backoff"
