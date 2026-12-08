@@ -48,6 +48,6 @@ jobs:
           name: v8132-opera-mask-semantics-qa-${{ github.run_id }}
           path: |
             v8132b-opera-mask-retry-report-fix.json
-            v8132-opera-mask-semantics-qa.log
+            v8132b-opera-mask-retry-report-fix.log
           if-no-files-found: warn
           retention-days: 90
