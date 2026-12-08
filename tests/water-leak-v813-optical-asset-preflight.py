@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Read-only Sentinel-2 L2A and Landsat C2 L2 asset preflight for Abobo.
+
+Only inspects signed COG assets and small pilot-centre windows. It does not
+perform cross-sensor arithmetic, calibration, co-registration, resampling,
+leak inference, or GPS candidate generation.
+"""
+from __future__ import annotations
+import json
+from datetime import datetime, timezone
+import numpy as np
+import planetary_computer
+import rasterio
+import requests
+from pystac import Item
+from rasterio.windows import Window
+from rasterio.warp import transform as transform_coords
+
+STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
+LON, LAT = -4.0, 5.4
+SAMPLES = {
+    "sentinel-2-l2a": {
+        "id": "S2B_MSIL2A_20261204T103329_R108_T30NUL_20261204T141905",
+        "assets": ["B04", "B08", "B11", "SCL"],
+        "expected_resolution_m": {"B04": 10, "B08": 10, "B11": 20, "SCL": 20},
+    },
+    "landsat-c2-l2": {
+        "id": "LC09_L2SP_196056_20261201_02_T1",
+        "assets": ["SR_B4", "SR_B5", "ST_B10", "QA_PIXEL", "QA_RADSAT"],
+        "expected_resolution_m": {},
+    },
+}
+WINDOW_SIZE = 64
+
+def sample_asset(href: str, name: str) -> dict:
+    result = {"asset": name, "status": "NOT_CHECKED"}
+    try:
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+            with rasterio.open(href) as ds:
+                xx, yy = transform_coords("EPSG:4326", ds.crs, [LON], [LAT])
+                row, col = ds.index(xx[0], yy[0])
+                if not (0 <= row < ds.height and 0 <= col < ds.width):
+                    return {**result, "status": "PILOT_CENTRE_OUTSIDE_ASSET"}
+                width, height = min(WINDOW_SIZE, ds.width), min(WINDOW_SIZE, ds.height)
+                c0 = max(0, min(col - width // 2, ds.width - width))
+                r0 = max(0, min(row - height // 2, ds.height - height))
+                arr = ds.read(1, window=Window(c0, r0, width, height), masked=True)
+                values = np.asarray(arr.compressed())
+                result.update({
+                    "status": "OPEN_AND_READ_OK",
+                    "driver": ds.driver,
+                    "crs": str(ds.crs) if ds.crs else None,
+                    "width": ds.width, "height": ds.height,
+                    "dtype": ds.dtypes[0] if ds.count else None,
+                    "nodata": ds.nodata,
+                    "transform": list(ds.transform)[:6],
+                    "pixel_size": [abs(ds.transform.a), abs(ds.transform.e)],
+                    "pilot_pixel": {"row": row, "col": col},
+                    "sample_shape": [height, width],
+                    "valid_sample_pixels": int(values.size),
+                    "sample_min": float(values.min()) if values.size else None,
+                    "sample_max": float(values.max()) if values.size else None,
+                    "scale": ds.scales[0] if ds.scales else None,
+                    "offset": ds.offsets[0] if ds.offsets else None,
+                })
+    except Exception as exc:
+        result.update({"status": "OPEN_FAILED", "error": f"{type(exc).__name__}: {exc}"})
+    return result
+
+def inspect(collection: str, config: dict) -> dict:
+    out = {"collection": collection, "item_id": config["id"], "catalogue_status": "NOT_CHECKED", "assets": {}}
+    try:
+        response = requests.get(f"{STAC}/collections/{collection}/items/{config['id']}", timeout=45)
+        response.raise_for_status()
+        raw = response.json()
+        item = planetary_computer.sign(Item.from_dict(raw))
+        props = raw.get("properties", {})
+        out["catalogue_status"] = "OK"
+        out["metadata"] = {
+            "datetime": props.get("datetime"),
+            "platform": props.get("platform"),
+            "instruments": props.get("instruments"),
+            "eo_cloud_cover": props.get("eo:cloud_cover"),
+            "landsat_collection_category": props.get("landsat:collection_category"),
+            "landsat_processing_level": props.get("landsat:processing_level"),
+            "s2_tile_id": props.get("s2:mgrs_tile"),
+            "s2_processing_baseline": props.get("s2:processing_baseline"),
+            "bbox": raw.get("bbox"),
+        }
+        for name in config["assets"]:
+            asset = item.assets.get(name)
+            if asset is None:
+                out["assets"][name] = {"asset": name, "status": "MISSING"}
+            else:
+                out["assets"][name] = sample_asset(asset.href, name)
+                expected = config["expected_resolution_m"].get(name)
+                if expected and out["assets"][name].get("pixel_size"):
+                    out["assets"][name]["expected_resolution_m"] = expected
+                    out["assets"][name]["resolution_matches_expectation"] = all(
+                        abs(v - expected) <= 0.05 for v in out["assets"][name]["pixel_size"]
+                    )
+    except Exception as exc:
+        out["catalogue_status"] = "ERROR"
+        out["error"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+def main() -> int:
+    results = [inspect(k, v) for k, v in SAMPLES.items()]
+    checks = {}
+    for result in results:
+        assets = result.get("assets", {})
+        checks[result["collection"]] = {
+            "catalogue_item_found": result["catalogue_status"] == "OK",
+            "all_requested_assets_opened": bool(assets) and all(
+                a.get("status") == "OPEN_AND_READ_OK" for a in assets.values()
+            ),
+            "all_sample_windows_have_valid_pixels": bool(assets) and all(
+                a.get("valid_sample_pixels", 0) > 0 for a in assets.values()
+            ),
+        }
+    report = {
+        "project": "ADI WATER LEAK FINDER V8.13",
+        "stage": "SENTINEL2_LANDSAT_ASSET_PREFLIGHT",
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "mode": "READ_ONLY_NO_CROSS_SENSOR_PIXEL_ARITHMETIC",
+        "pilot_centre_wgs84": [LON, LAT],
+        "results": results,
+        "checks": checks,
+        "radiometric_status": "NOT_VALIDATED",
+        "geometric_status": "NOT_VALIDATED",
+        "cross_sensor_comparison_status": "CONTEXT_ONLY_NOT_COMPUTED",
+        "gps_candidates_enabled": False,
+        "leak_inference_enabled": False,
+        "decision": "ASSET_PREFLIGHT_ONLY_QA_STILL_REQUIRED",
+        "limitations": [
+            "Only small native asset windows were sampled; full-scene validity is not established.",
+            "Asset access and valid pixels do not validate radiometric calibration or atmospheric correction.",
+            "Cloud cover metadata and SCL/QA rasters require product-specific interpretation.",
+            "Sentinel-2 and Landsat raw values are never directly subtracted or averaged.",
+            "No geometric co-registration or resampling was performed.",
+            "No leak, pipe, valve, drain or buried-metal inference is made.",
+            "No GPS suspect points are generated."
+        ]
+    }
+    with open("v813-optical-asset-preflight.json", "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    for r in results:
+        print(f"{r['collection']} / {r['item_id']}: {r['catalogue_status']}")
+        for name, asset in r.get("assets", {}).items():
+            print(f"  {name}: {asset['status']}; valid sample pixels={asset.get('valid_sample_pixels')}")
+    print("Radiometry: NOT_VALIDATED; geometry: NOT_VALIDATED; cross-sensor pixel fusion: DISABLED; GPS: DISABLED")
+    return 0 if all(x["catalogue_status"] == "OK" for x in results) else 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
