@@ -35,6 +35,7 @@ COLLECTION_CONFIG = {
 DATE_START = "2025-01-01T00:00:00Z"
 DATE_END = "2026-12-08T23:59:59Z"
 PILOT_BBOX = [-4.05, 5.35, -3.95, 5.45]
+WINDOW_SIZE = 64
 def sample_asset(href: str, name: str) -> dict:
     result = {"asset": name, "status": "NOT_CHECKED"}
     try:
