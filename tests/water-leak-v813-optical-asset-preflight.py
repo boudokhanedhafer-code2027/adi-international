@@ -301,6 +301,60 @@ def scaled_value_qa(item, collection: str) -> dict:
                 "error": f"{type(exc).__name__}: {exc}",
                 "radiometric_validation": "NOT_VALIDATED"}
 
+
+def inspect_native_grids(item, collection: str) -> dict:
+    """Inspect native asset grids; this is not geometric co-registration."""
+    names = ("B04", "B08", "B11", "SCL") if collection == "sentinel-2-l2a" else ("red", "nir08", "lwir11", "qa_pixel", "qa_radsat")
+    grids = {}
+    for name in names:
+        asset = item.assets.get(name)
+        if asset is None:
+            grids[name] = {"status": "MISSING"}
+            continue
+        try:
+            with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+                with rasterio.open(asset.href) as ds:
+                    grids[name] = {"status": "OPEN_OK", "crs": str(ds.crs), "width": ds.width, "height": ds.height, "transform": list(ds.transform)[:6], "pixel_size": [abs(ds.transform.a), abs(ds.transform.e)], "bounds": [ds.bounds.left, ds.bounds.bottom, ds.bounds.right, ds.bounds.top]}
+        except Exception as exc:
+            grids[name] = {"status": "OPEN_FAILED", "error": f"{type(exc).__name__}: {exc}"}
+    valid = {k: v for k, v in grids.items() if v.get("status") == "OPEN_OK"}
+    comparisons = []
+    keys = list(valid)
+    for i, a_name in enumerate(keys):
+        for b_name in keys[i + 1:]:
+            a, b = valid[a_name], valid[b_name]
+            comparisons.append({"assets": [a_name, b_name], "same_native_grid": a["crs"] == b["crs"] and a["transform"] == b["transform"] and a["width"] == b["width"] and a["height"] == b["height"]})
+    notes = {"B04_B08": "10 m; B11 and SCL are 20 m and remain separate."} if collection == "sentinel-2-l2a" else {"thermal": "Landsat ST_B10 is delivered on a 30 m product grid but derives from 100 m thermal measurements; do not claim 30 m native thermal detail."}
+    return {"status": "GRID_METADATA_INSPECTED" if valid else "NO_GRID_METADATA", "assets": grids, "within_product_asset_grid_comparisons": comparisons, "resolution_notes": notes, "co_registration_status": "NOT_VALIDATED", "note": "Grid agreement is not proof of image co-registration or ground positional accuracy."}
+
+
+def compare_acquisition_grids(results: list[dict]) -> dict:
+    """Compare same-sensor acquisition grids without pixel arithmetic."""
+    out = {}
+    for collection in COLLECTION_CONFIG:
+        scenes = [r for r in results if r.get("collection") == collection]
+        pairs = []
+        for i, left in enumerate(scenes):
+            for right in scenes[i + 1:]:
+                lg = left.get("native_grid_qa", {}).get("assets", {})
+                rg = right.get("native_grid_qa", {}).get("assets", {})
+                for name in sorted(set(lg) & set(rg)):
+                    a, b = lg[name], rg[name]
+                    if a.get("status") != "OPEN_OK" or b.get("status") != "OPEN_OK":
+                        continue
+                    same_crs = a["crs"] == b["crs"]
+                    same_res = a["pixel_size"] == b["pixel_size"]
+                    offset = None
+                    lattice = False
+                    if same_crs and same_res and a["pixel_size"][0] and a["pixel_size"][1]:
+                        dx = (b["transform"][2] - a["transform"][2]) / a["pixel_size"][0]
+                        dy = (b["transform"][5] - a["transform"][5]) / a["pixel_size"][1]
+                        lattice = abs(dx - round(dx)) < 1e-6 and abs(dy - round(dy)) < 1e-6
+                        offset = {"columns": round(dx, 6), "rows": round(dy, 6)}
+                    pairs.append({"scene_ids": [left.get("item_id"), right.get("item_id")], "asset": name, "same_crs": same_crs, "same_pixel_size": same_res, "same_affine_transform": a["transform"] == b["transform"], "integer_pixel_lattice_offset": lattice, "offset_pixels": offset, "same_dimensions": a["width"] == b["width"] and a["height"] == b["height"], "co_registration": "NOT_VALIDATED", "pixel_comparison_allowed": False})
+        out[collection] = {"scene_pair_grid_checks": pairs, "co_registration_status": "NOT_VALIDATED", "note": "Integer lattice offsets are not proof of image co-registration; no image matching, warping, or pixel differencing was performed."}
+    return out
+
 def search_collection(collection: str, config: dict) -> list[dict]:
     body = {
         "collections": [collection],
@@ -341,6 +395,7 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
             collection, out["product_radiometry_metadata"]
         )
         out["scaled_value_qa"] = scaled_value_qa(item, collection)
+        out["native_grid_qa"] = inspect_native_grids(item, collection)
         props = raw.get("properties", {})
         out["metadata"] = {
             "datetime": props.get("datetime"),
@@ -389,6 +444,7 @@ def main() -> int:
                 "error": f"{type(exc).__name__}: {exc}",
                 "items_returned_in_bbox_and_period": 0,
             }
+    same_sensor_grid_comparison = compare_acquisition_grids(results)
     checks = {}
     for collection in COLLECTION_CONFIG:
         scenes = [r for r in results if r["collection"] == collection]
@@ -414,9 +470,10 @@ def main() -> int:
         "acquisition_period_utc": [DATE_START, DATE_END],
         "search_summary": search_summary,
         "results": results,
+        "same_sensor_acquisition_grid_comparison": same_sensor_grid_comparison,
         "checks": checks,
         "radiometric_status": "NOT_VALIDATED",
-        "geometric_status": "NOT_VALIDATED",
+        "geometric_status": "GRID_METADATA_ONLY_CO_REGISTRATION_NOT_VALIDATED",
         "cross_sensor_comparison_status": "CONTEXT_ONLY_NOT_COMPUTED",
         "gps_candidates_enabled": False,
         "leak_inference_enabled": False,
@@ -430,7 +487,8 @@ def main() -> int:
             "Sentinel-2 SCL at 20 m is not resampled or aligned to 10 m B04/B08.",
             "Landsat NDVI is calculated only within one scene after exact native-grid equality and QA/fill masking.",
             "Sentinel-2 and Landsat raw values are never directly subtracted or averaged.",
-            "No geometric co-registration or resampling was performed.",
+            "Native grid CRS, affine transforms, dimensions, bounds, and pixel sizes were inspected. Same-sensor acquisition grids were compared for pixel-lattice compatibility only; no image matching, control-point validation, resampling, or warping was performed.",
+            "Landsat ST_B10 is distributed on a 30 m product grid but derives from 100 m thermal measurements; no 30 m native thermal detail is claimed.",
             "No leak, pipe, valve, drain or buried-metal inference is made.",
             "No GPS suspect points are generated."
         ]
