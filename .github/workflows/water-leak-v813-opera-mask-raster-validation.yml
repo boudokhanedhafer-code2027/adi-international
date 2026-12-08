@@ -53,3 +53,5 @@ jobs:
           retention-days: 90
 
 # Workflow revision: trigger isolated push validation after workflow registration.
+
+# Revision: rerun after AOI-window syntax correction.
