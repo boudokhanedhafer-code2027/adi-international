@@ -42,7 +42,7 @@ def download_archive():
             response = requests.get(CALVAL_URL, headers=headers, timeout=(30, 180))
             response.raise_for_status()
             payload = response.content
-            if not payload.startswith(b"PK\\x03\\x04"):
+            if not payload.startswith(b"PK\x03\x04"):
                 raise ValueError("Downloaded response is not a ZIP archive")
             return payload, None, response.status_code
         except Exception as exc:
