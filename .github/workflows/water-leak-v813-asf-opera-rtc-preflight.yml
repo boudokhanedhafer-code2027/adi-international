@@ -3,7 +3,7 @@ name: ADI WATER LEAK FINDER - V8.13 ASF OPERA RTC catalogue preflight
 on:
   push:
     branches:
-      - water-leak-v8.13-ab-pair-validation
+      - water-leak-v813-optical-asset-preflight
     paths:
       - "tests/water-leak-v813-asf-opera-rtc-preflight.py"
       - ".github/workflows/water-leak-v813-asf-opera-rtc-preflight.yml"
@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Install HTTP client
@@ -27,10 +27,11 @@ jobs:
         run: python tests/water-leak-v813-asf-opera-rtc-preflight.py
       - name: Upload ASF catalogue report and GeoJSON
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: adi-water-leak-v813-asf-opera-rtc-abobo-preflight
+          name: v813-asf-opera-rtc-abobo-preflight-${{ github.run_id }}
           path: |
             v813-asf-opera-rtc-abobo-preflight.json
             v813-asf-opera-rtc-abobo-results.geojson
           if-no-files-found: warn
+          retention-days: 90
