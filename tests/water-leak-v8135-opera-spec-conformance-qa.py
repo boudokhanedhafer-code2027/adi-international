@@ -31,7 +31,9 @@ def flatten(obj,out=None):
 def main():
     base=load_base()
     code=base.main()
-    prior=json.loads(Path("v8134-radiometric-geometric-audit.json").read_text(encoding="utf-8"))
+    # V8.13.4 main() populates its module-level report; it only writes the JSON
+    # file in its own __main__ entry point. Reuse that in-memory report here.
+    prior=getattr(base,"report",{})
     products=prior.get("products",[])
     audited=[]
     for p in products:
