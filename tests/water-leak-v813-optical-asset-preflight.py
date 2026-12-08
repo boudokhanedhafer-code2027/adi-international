@@ -212,6 +212,95 @@ def evaluate_radiometry_metadata(collection: str, metadata_result: dict) -> dict
     except Exception as exc:
         return {"status": "METADATA_PARSE_INCOMPLETE", "validated": False, "error": str(exc)}
 
+
+def _read_native_window(href: str):
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+        with rasterio.open(href) as ds:
+            xx, yy = transform_coords("EPSG:4326", ds.crs, [LON], [LAT])
+            row, col = ds.index(xx[0], yy[0])
+            if not (0 <= row < ds.height and 0 <= col < ds.width):
+                raise ValueError("pilot centre outside asset")
+            width, height = min(WINDOW_SIZE, ds.width), min(WINDOW_SIZE, ds.height)
+            c0 = max(0, min(col - width // 2, ds.width - width))
+            r0 = max(0, min(row - height // 2, ds.height - height))
+            win = Window(c0, r0, width, height)
+            data = ds.read(1, window=win, masked=True)
+            return data, {"crs": str(ds.crs), "transform": list(ds.window_transform(win))[:6],
+                          "shape": [height, width], "dtype": ds.dtypes[0], "nodata": ds.nodata}
+
+def _stats(values: np.ndarray) -> dict:
+    finite = values[np.isfinite(values)]
+    if finite.size == 0:
+        return {"count": 0, "min": None, "max": None, "mean": None}
+    return {"count": int(finite.size), "min": float(finite.min()),
+            "max": float(finite.max()), "mean": float(finite.mean())}
+
+def scaled_value_qa(item, collection: str) -> dict:
+    """Apply product scale/offset to small native samples; never mix sensors."""
+    try:
+        if collection == "sentinel-2-l2a":
+            out = {"status": "SCALED_SAMPLE_VALUES_COMPUTED", "sensor": "Sentinel-2 L2A"}
+            for band in ("B04", "B08"):
+                asset = item.assets.get(band)
+                if asset is None:
+                    raise ValueError(f"missing asset {band}")
+                raw, grid = _read_native_window(asset.href)
+                dn = np.asarray(raw.filled(0), dtype=np.float64)
+                valid = (~np.ma.getmaskarray(raw)) & (dn != 0)
+                out[band] = {"native_grid": grid, "formula": "(DN - 1000) / 10000",
+                             "valid_nonfill_sample_pixels": int(valid.sum()),
+                             "scaled_surface_reflectance": _stats((dn[valid] - 1000.0) / 10000.0)}
+            out["mask_note"] = "SCL 20 m classes remain independent; no resampling/alignment to 10 m B04/B08."
+            out["radiometric_validation"] = "NOT_VALIDATED"
+            return out
+
+        names = ("red", "nir08", "lwir11", "qa_pixel", "qa_radsat")
+        arrays, grids = {}, {}
+        for name in names:
+            asset = item.assets.get(name)
+            if asset is None:
+                raise ValueError(f"missing asset {name}")
+            arrays[name], grids[name] = _read_native_window(asset.href)
+        same_grid = all(grids[n]["crs"] == grids["red"]["crs"] and
+                        grids[n]["transform"] == grids["red"]["transform"] and
+                        grids[n]["shape"] == grids["red"]["shape"] for n in names)
+        if not same_grid:
+            return {"status": "NATIVE_GRID_MISMATCH_NO_COMBINED_MASK",
+                    "native_grids": grids, "radiometric_validation": "NOT_VALIDATED"}
+        raw = {n: np.asarray(arrays[n].filled(0), dtype=np.float64) for n in names}
+        qa, sat = raw["qa_pixel"].astype(np.uint16), raw["qa_radsat"].astype(np.uint16)
+        reject = sum(1 << bit for bit in (1, 2, 3, 4, 5))
+        qa_clear = ((qa & (1 << 6)) != 0) & ((qa & reject) == 0) & (sat == 0)
+        out = {"status": "SCALED_SAMPLE_VALUES_COMPUTED", "sensor": "Landsat Collection 2 Level-2",
+               "native_grid": grids["red"], "qa_clear_unsaturated_pixels": int(qa_clear.sum()),
+               "qa_mask": "QA_PIXEL bit 6 set; bits 1-5 clear; QA_RADSAT zero; DN fill zero excluded"}
+        for band, mult, offset, formula, units in (
+            ("red", 0.0000275, -0.2, "DN * 0.0000275 - 0.2", "surface_reflectance"),
+            ("nir08", 0.0000275, -0.2, "DN * 0.0000275 - 0.2", "surface_reflectance"),
+            ("lwir11", 0.00341802, 149.0, "DN * 0.00341802 + 149", "kelvin")):
+            valid = qa_clear & (~np.ma.getmaskarray(arrays[band])) & (raw[band] != 0)
+            out[band] = {"formula": formula, "units": units,
+                         "valid_qa_clear_nonfill_pixels": int(valid.sum()),
+                         "scaled_values": _stats(raw[band][valid] * mult + offset)}
+        common = (qa_clear & (~np.ma.getmaskarray(arrays["red"])) &
+                  (~np.ma.getmaskarray(arrays["nir08"])) &
+                  (raw["red"] != 0) & (raw["nir08"] != 0))
+        red = raw["red"][common] * 0.0000275 - 0.2
+        nir = raw["nir08"][common] * 0.0000275 - 0.2
+        denom = nir + red
+        good = np.isfinite(denom) & (np.abs(denom) > 1e-12)
+        ndvi = (nir[good] - red[good]) / denom[good]
+        out["ndvi"] = {"status": "WITHIN_THIS_LANDSAT_SCENE_ONLY",
+                       "common_valid_pixels": int(common.sum()),
+                       "finite_nonzero_denominator_pixels": int(good.sum()),
+                       "values": _stats(ndvi)}
+        out["radiometric_validation"] = "NOT_VALIDATED"
+        return out
+    except Exception as exc:
+        return {"status": "SCALED_SAMPLE_QA_FAILED",
+                "error": f"{type(exc).__name__}: {exc}",
+                "radiometric_validation": "NOT_VALIDATED"}
+
 def search_collection(collection: str, config: dict) -> list[dict]:
     body = {
         "collections": [collection],
@@ -251,6 +340,7 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
         out["radiometry_metadata_gate"] = evaluate_radiometry_metadata(
             collection, out["product_radiometry_metadata"]
         )
+        out["scaled_value_qa"] = scaled_value_qa(item, collection)
         props = raw.get("properties", {})
         out["metadata"] = {
             "datetime": props.get("datetime"),
@@ -316,9 +406,9 @@ def main() -> int:
         }
     report = {
         "project": "ADI WATER LEAK FINDER V8.13",
-        "stage": "MULTI_ACQUISITION_OPTICAL_ASSET_PREFLIGHT",
+        "stage": "SENSOR_SPECIFIC_SCALED_NATIVE_PIXEL_QA",
         "created_utc": datetime.now(timezone.utc).isoformat(),
-        "mode": "READ_ONLY_NO_CROSS_SENSOR_PIXEL_ARITHMETIC",
+        "mode": "READ_ONLY_SENSOR_SPECIFIC_SCALED_NATIVE_PIXEL_QA_NO_CROSS_SENSOR_ARITHMETIC",
         "pilot_centre_wgs84": [LON, LAT],
         "pilot_bbox_wgs84": PILOT_BBOX,
         "acquisition_period_utc": [DATE_START, DATE_END],
@@ -330,12 +420,15 @@ def main() -> int:
         "cross_sensor_comparison_status": "CONTEXT_ONLY_NOT_COMPUTED",
         "gps_candidates_enabled": False,
         "leak_inference_enabled": False,
-        "decision": "MULTI_SCENE_ASSET_PREFLIGHT_ONLY_QA_STILL_REQUIRED",
+        "decision": "SCALED_SAMPLE_VALUES_COMPUTED_FULL_RADIOMETRIC_AND_GEOMETRIC_QA_STILL_REQUIRED",
         "limitations": [
             "A maximum of four low-cloud catalogue candidates per collection were inspected.",
             "Scene-wide cloud metadata is only a ranking aid; pilot-centre QA flags govern local suitability.",
             "Only small native asset windows were sampled; full-scene validity is not established.",
             "Asset access and valid pixels do not validate radiometric calibration or atmospheric correction.",
+            "Scaled values use metadata factors on small native pilot windows only; this is not full-scene or independent radiometric validation.",
+            "Sentinel-2 SCL at 20 m is not resampled or aligned to 10 m B04/B08.",
+            "Landsat NDVI is calculated only within one scene after exact native-grid equality and QA/fill masking.",
             "Sentinel-2 and Landsat raw values are never directly subtracted or averaged.",
             "No geometric co-registration or resampling was performed.",
             "No leak, pipe, valve, drain or buried-metal inference is made.",
