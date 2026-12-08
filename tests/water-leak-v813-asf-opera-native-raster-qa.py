@@ -6,7 +6,7 @@ Raster statistics are descriptive only; the separate OPERA quality mask is not y
 Inspects two repeat-burst acquisition pairs and VV/VH GeoTIFFs. It does not
 calibrate imagery, resample pixels, diagnose leaks, or generate GPS candidates.
 """
-import json, math
+import json, math, os
 from datetime import datetime, timezone
 from pathlib import Path
 import requests
@@ -77,27 +77,46 @@ def integer_grid_offset(ta,tb):
   return None, "fractional pixel-grid offset"
  return (int(round(m.c)),int(round(m.f))), None
 
-def inspect_asset(url):
+def resolve_asset_url(url):
  if not url: raise ValueError("ASF catalogue item has no VV/VH GeoTIFF URL")
- # Probe the actual asset endpoint first so Earthdata authorization/redirect failures
- # are reported explicitly rather than being mistaken for corrupt GeoTIFF data.
- with session.get(url,headers={"Range":"bytes=0-16383"},stream=True,
-                  allow_redirects=True,timeout=60) as response:
+ token=os.environ.get("EARTHDATA_TOKEN","").strip()
+ original_host=requests.utils.urlparse(url).netloc
+ current=url
+ # Follow redirects manually. Never forward the bearer token to another host.
+ for _ in range(6):
+  headers={"Range":"bytes=0-16383"}
+  if token and requests.utils.urlparse(current).netloc==original_host:
+   headers["Authorization"]="Bearer "+token
+  response=session.get(current,headers=headers,stream=True,
+                       allow_redirects=False,timeout=60)
   status=response.status_code
+  if status in (301,302,303,307,308):
+   location=response.headers.get("Location")
+   response.close()
+   if not location: raise RuntimeError("ASF redirect did not include a Location header")
+   current=requests.compat.urljoin(current,location)
+   continue
   content_type=response.headers.get("Content-Type","")
-  final_host=requests.utils.urlparse(response.url).netloc
+  final_host=requests.utils.urlparse(current).netloc
   content_range=response.headers.get("Content-Range")
   first=response.raw.read(16)
   tiff_magic=first[:4] in (bytes((73,73,42,0)),bytes((77,77,0,42)))
   response.close()
   if status not in (200,206) or not tiff_magic:
-   raise RuntimeError("ASF asset HTTP probe failed: status={} content_type={} final_host={} content_range={} tiff_magic={}".format(
-    status,content_type,final_host,content_range,tiff_magic))
- # GDAL reads only requested byte ranges/windows; the complete GeoTIFF is not downloaded.
+   raise RuntimeError("ASF asset HTTP probe failed: status={} content_type={} final_host={} content_range={} tiff_magic={} token_configured={}".format(
+    status,content_type,final_host,content_range,tiff_magic,bool(token)))
+  if token and final_host==original_host:
+   raise RuntimeError("Bearer-authenticated endpoint responded without issuing a separate signed raster URL; GDAL reads withheld to avoid forwarding the token to redirected hosts")
+  return current
+ raise RuntimeError("Too many ASF asset redirects")
+
+def inspect_asset(url):
+ read_url=resolve_asset_url(url)
+ # GDAL receives only a signed URL, never the Earthdata bearer token.
  with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                    GDAL_HTTP_MULTIRANGE="YES",GDAL_HTTP_MAX_RETRY="3",
                    GDAL_HTTP_RETRY_DELAY="1"):
-  with rasterio.open(url) as ds:
+  with rasterio.open(read_url) as ds:
    bounds=transform_bounds("EPSG:4326",ds.crs,*AOI,densify_pts=21)
    win=from_bounds(*bounds,transform=ds.transform)
    c0=max(0,math.floor(win.col_off)); r0=max(0,math.floor(win.row_off))
@@ -120,7 +139,7 @@ def inspect_asset(url):
     "units":list(ds.units) if ds.units else None,
     "band_tags":ds.tags(1),"dataset_tags":ds.tags(),
     "aoi_window":[c0,r0,c1-c0,r1-r0],"aoi_valid_stats":stats,
-    "data_access":"remote range/window read; no full-file download"}
+    "data_access":"remote range/window read via signed URL; no full-file download"}
 
 def main():
  rows=[compact(x) for x in fetch_catalogue()]
@@ -170,10 +189,11 @@ def main():
   statuses=[x.get("status") for x in pair["polarizations"].values()]
   pair["status"]="METADATA_AND_NATIVE_GRID_QA_COMPLETED_REVIEW_REQUIRED" if len(statuses)==2 and all(s=="NATIVE_GRID_ALIGNMENT_METADATA_PASS" for s in statuses) else "PARTIAL_OR_BLOCKED"
   report["burst_pairs"].append(pair)
- report["decision"]="OPERA_RTC_RASTERS_INSPECTED_REQUIRES_SCIENTIFIC_REVIEW"
+ report["decision"]="OPERA_RTC_RASTER_METADATA_READ_REQUIRES_SCIENTIFIC_REVIEW"
  report["limitations"]=[
   "This is a product metadata and native-grid inspection, not independent calibration certification.",
   "No calibrated pixel differences or change detection were computed.",
+  "Earthdata bearer credentials are never forwarded across hosts.",
   "Absolute geolocation and field accuracy are not established.",
   "The OPERA RTC product and its source Sentinel-1 acquisitions are not proof of a leak or buried asset.",
   "No GPS candidates or leak diagnosis were produced."
