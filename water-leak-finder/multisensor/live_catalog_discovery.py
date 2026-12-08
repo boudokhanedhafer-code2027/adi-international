@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -22,15 +24,39 @@ SWARM_START = os.getenv("SWARM_START", "2026-11-27T00:29:00Z")
 SWARM_STOP = os.getenv("SWARM_STOP", "2026-11-27T00:59:00Z")
 
 
-def fetch_json(url: str, method: str = "GET", payload: dict | None = None) -> dict:
+def fetch_json(url: str, method: str = "GET", payload: dict | None = None,
+               attempts: int = 3) -> dict:
+    """Fetch JSON with bounded retries for transient HTTP/network failures."""
     data = json.dumps(payload).encode() if payload is not None else None
-    request = urllib.request.Request(
-        url, data=data, method=method,
-        headers={"Accept": "application/geo+json, application/json",
-                 "Content-Type": "application/json", "User-Agent": "ADI-V813-readonly-discovery/1.0"},
-    )
-    with urllib.request.urlopen(request, timeout=45) as response:
-        return json.loads(response.read().decode("utf-8"))
+    retryable_statuses = {408, 425, 429, 500, 502, 503, 504}
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        request = urllib.request.Request(
+            url, data=data, method=method,
+            headers={"Accept": "application/geo+json, application/json",
+                     "Content-Type": "application/json",
+                     "User-Agent": "ADI-V813-readonly-discovery/1.1"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            if exc.code not in retryable_statuses or attempt == attempts - 1:
+                raise
+            retry_after = exc.headers.get("Retry-After")
+            try:
+                delay = min(30.0, max(1.0, float(retry_after))) if retry_after else 2 ** (attempt + 1)
+            except ValueError:
+                delay = 2 ** (attempt + 1)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            last_error = exc
+            if attempt == attempts - 1:
+                raise
+            delay = 2 ** (attempt + 1)
+        print(f"  Temporary request failure (attempt {attempt + 1}/{attempts}); retrying in {delay:g}s")
+        time.sleep(delay)
+    raise RuntimeError(f"Request failed after {attempts} attempts: {last_error}")
 
 
 def stac_search(collection: str) -> dict:
@@ -62,13 +88,16 @@ def nisar_search() -> dict:
         for feature in features:
             props = feature.get("properties", {})
             items.append({"id": props.get("fileID") or props.get("granuleName"),
-                          "startTime": props.get("startTime") or props.get(" sceneDate"),
+                          "startTime": props.get("startTime") or props.get("sceneDate"),
                           "processingLevel": props.get("processingLevel"),
                           "geometry": feature.get("geometry")})
         return {"source": "ASF DAAC NISAR", "status": "OK", "count": len(features), "items": items}
     except Exception as exc:
-        return {"source": "ASF DAAC NISAR", "status": "ERROR", "count": 0,
-                "error": f"{type(exc).__name__}: {exc}"}
+        # ASF may intermittently return HTTP 5xx. Keep the source visible as
+        # unavailable, but do not discard successful results from other sensors.
+        return {"source": "ASF DAAC NISAR", "status": "TEMPORARILY_UNAVAILABLE", "count": 0,
+                "error": f"{type(exc).__name__}: {exc}",
+                "note": "ASF catalogue did not respond after bounded retries; no conclusion about NISAR coverage."}
 
 
 def swarm_check() -> dict:
@@ -108,7 +137,13 @@ def main() -> int:
         "preliminary_prospecting_enabled": False,
         "gps_candidates_enabled": False,
         "pixel_fusion_enabled": False,
-        "decision": "DISCOVERY_ONLY_REQUIRES_PRODUCT_QA",
+        "decision": ("DISCOVERY_ONLY_DEGRADED_NISAR_UNAVAILABLE"
+                     if any(x["status"] == "TEMPORARILY_UNAVAILABLE" for x in results)
+                     else "DISCOVERY_ONLY_REQUIRES_PRODUCT_QA"),
+        "unavailable_sources": [x["source"] for x in results
+                                if x["status"] not in ("OK", "TEMPORARILY_UNAVAILABLE")],
+        "temporarily_unavailable_sources": [x["source"] for x in results
+                                             if x["status"] == "TEMPORARILY_UNAVAILABLE"],
         "limitations": [
             "Catalogue presence is not radiometric or geometric validation.",
             "Footprint overlap does not prove usable pixels or co-registration.",
@@ -124,7 +159,11 @@ def main() -> int:
         if result.get("error"):
             print("  " + result["error"])
     print("GPS candidates: DISABLED; prospecting: NOT ENABLED BY CATALOGUE DISCOVERY")
-    return 0 if all(item["status"] == "OK" for item in results) else 1
+    hard_failures = [x for x in results
+                     if x["status"] not in ("OK", "TEMPORARILY_UNAVAILABLE")]
+    if any(x["status"] == "TEMPORARILY_UNAVAILABLE" for x in results):
+        print("WARNING: discovery completed with temporary source unavailability; see JSON report.")
+    return 1 if hard_failures else 0
 
 
 if __name__ == "__main__":
