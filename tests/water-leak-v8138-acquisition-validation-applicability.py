@@ -73,8 +73,7 @@ def main():
         acq = str(p.get("acquisition_time") or "")
         date = acq[:10]
         pol = str(p.get("polarization") or "").upper()
-        burst_match = re.search(r"(T\d{3}-\d{6}-IW\d)", product_name)
-        burst = burst_match.group(1) if burst_match else None
+        burst = next((candidate for candidate in EXPECTED_BURSTS if candidate in product_name), None)
         rows.append({
             "product_name": product_name,
             "acquisition_time": acq,
