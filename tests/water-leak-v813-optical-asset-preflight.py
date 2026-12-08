@@ -561,11 +561,24 @@ def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
                 "cloud_shadow_class_fraction": cloud_shadow_fraction,
                 "local_screening_status": local_status,
                 "screening_thresholds_are_heuristic": True,
-                "spectral_samples_cloud_masked": False,
+                "spectral_samples_cloud_masked": all(
+                    out.get("scaled_value_qa", {}).get(band, {}).get("scl_masking_status")
+                    == "CATEGORICAL_QA_MASK_APPLIED_NEAREST_NEIGHBOUR"
+                    for band in ("B04", "B08")
+                ),
+                "spectral_masking_summary": {
+                    band: {
+                        "valid_surface_pixels": out.get("scaled_value_qa", {}).get(band, {}).get("scl_masked_valid_pixels"),
+                        "fraction_of_valid_band_sample": out.get("scaled_value_qa", {}).get(band, {}).get("scl_masked_fraction_of_valid_pixels"),
+                        "masked_reflectance_mean": out.get("scaled_value_qa", {}).get(band, {}).get("scaled_surface_reflectance_scl_masked", {}).get("mean"),
+                    }
+                    for band in ("B04", "B08")
+                },
                 "note": (
-                    "Local 20 m SCL screening only. It does not validate radiometry, "
-                    "does not mask or resample 10 m B04/B08, and cannot establish "
-                    "scene-wide cloud conditions."
+                    "Local SCL classes 4/5/6 are mapped to each 10 m band sample "
+                    "grid using CRS/affine-aware nearest-neighbour lookup. Reflectance "
+                    "is not resampled. This local mask does not validate radiometry "
+                    "or establish scene-wide cloud conditions."
                 )
             }
     except Exception as exc:
