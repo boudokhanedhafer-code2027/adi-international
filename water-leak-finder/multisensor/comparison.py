@@ -110,3 +110,69 @@ def compare_acquisitions(left: dict[str, Any], right: dict[str, Any]) -> dict[st
             "No GPS suspect point is generated or enabled.",
         ],
     }
+
+
+def assess_preliminary_prospecting(
+    records: list[dict[str, Any]], pilot_bbox_wgs84: list[float]
+) -> dict[str, Any]:
+    """Enable a preliminary context-only survey when two distinct sensors pass QA.
+
+    QA is sensor-specific; this does not require unlike sensors to share a pixel
+    grid and never enables GPS leak candidates.
+    """
+    pilot_ok = (
+        isinstance(pilot_bbox_wgs84, (list, tuple))
+        and len(pilot_bbox_wgs84) == 4
+        and all(isinstance(v, (int, float)) for v in pilot_bbox_wgs84)
+        and -180 <= pilot_bbox_wgs84[0] < pilot_bbox_wgs84[2] <= 180
+        and -90 <= pilot_bbox_wgs84[1] < pilot_bbox_wgs84[3] <= 90
+    )
+    if not pilot_ok:
+        raise ValueError("pilot_bbox_wgs84 must be a valid WGS84 bounding box")
+
+    eligible: list[str] = []
+    rejected: list[dict[str, str]] = []
+    for record in records:
+        normalized = normalize_acquisition(record)
+        sensor = normalized["sensor"]
+        reasons: list[str] = []
+        if not normalized["metadata_complete"]:
+            reasons.append("METADATA_INCOMPLETE")
+        if normalized["bbox_wgs84"] and not _bbox_overlap(
+            normalized["bbox_wgs84"], list(pilot_bbox_wgs84)
+        ):
+            reasons.append("NO_PILOT_FOOTPRINT_OVERLAP")
+        if normalized["maturity"] in {"BETA", "PROVISIONAL", "UNKNOWN"}:
+            reasons.append("PRODUCT_MATURITY_NOT_ACCEPTED")
+        if sensor == "swarm":
+            if str(record.get("data_quality_status", "NOT_VALIDATED")).upper() != "VALIDATED":
+                reasons.append("SWARM_DATA_QUALITY_NOT_VALIDATED")
+        else:
+            if normalized["radiometric_status"] != "VALIDATED":
+                reasons.append("RADIOMETRIC_QA_NOT_VALIDATED")
+            if normalized["geometric_status"] != "VALIDATED":
+                reasons.append("GEOMETRIC_QA_NOT_VALIDATED")
+        if reasons:
+            rejected.append({"sensor": sensor, "reason": ",".join(reasons)})
+        elif sensor not in eligible:
+            eligible.append(sensor)
+
+    ready = len(eligible) >= 2
+    return {
+        "decision": "START_PRELIMINARY_PROSPECTING" if ready else "WAIT_FOR_SECOND_VALID_SENSOR",
+        "eligible_sensors": eligible,
+        "eligible_sensor_count": len(eligible),
+        "preliminary_prospecting_enabled": ready,
+        "gps_candidates_enabled": False,
+        "pixel_fusion_enabled": False,
+        "required_distinct_sensors": 2,
+        "rejected_records": rejected,
+        "scope": "CONTEXTUAL_SURFACE_ANOMALY_SCREENING_ONLY",
+        "limitations": [
+            "Two distinct sensors are sufficient to begin preliminary contextual prospecting; all five are not required.",
+            "Each acquisition must independently pass its sensor-specific quality gates and overlap the pilot area.",
+            "Different sensors retain native grids and resolutions; no cross-sensor raw-pixel arithmetic or forced common grid is allowed.",
+            "Preliminary anomalies are not proof of a leak, pipe, valve, drain or buried metal.",
+            "This decision never creates or enables GPS leak candidates; field verification remains necessary.",
+        ],
+    }
