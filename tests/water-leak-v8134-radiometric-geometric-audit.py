@@ -78,6 +78,8 @@ def inspect(url, item, pol):
             all_tags={**tags,**{"BAND_"+str(k):v for k,v in band_tags.items()}}
             radiometric={k:v for k,v in all_tags.items()
                          if any(t in k.lower() for t in KEY_TERMS)}
+            geometric_quality={k:v for k,v in all_tags.items()
+                                if "qa_geometric_accuracy" in k.lower()}
             unit=(ds.units[0] if ds.units else None)
             finite_scale=math.isfinite(scale) and scale!=0
             finite_offset=math.isfinite(offset)
@@ -106,6 +108,7 @@ def inspect(url, item, pol):
               "aoi_window":[c0,r0,c1-c0,r1-r0],"raw_stored_value_stats":stats(raw),
               "scale_offset_applied_descriptive_stats":stats(physical),"tail_counts_vs_own_percentiles":tail},
              "radiometric_metadata_evidence":radiometric,
+             "provider_geometric_accuracy_metadata_evidence":geometric_quality,
              "radiometric_checks":{"scale_finite_nonzero":finite_scale,"offset_finite":finite_offset,
               "unit_documented":bool(unit),"calibration_or_backscatter_convention_explicitly_documented":bool(radiometric),
               "calibration_independently_verified":False},
@@ -160,7 +163,8 @@ def main():
       "georeferencing_metadata_not_pass":opened-geo_pass,
       "unit_documented":sum(1 for p in report["products"] if p["radiometric_checks"]["unit_documented"]),
       "explicit_radiometric_convention_metadata_found":sum(1 for p in report["products"] if p["radiometric_checks"]["calibration_or_backscatter_convention_explicitly_documented"]),
-      "calibration_independently_verified":False,"ground_control_available":False}
+      "calibration_independently_verified":False,"ground_control_available":False,
+      "provider_geometric_accuracy_metadata_available":sum(1 for p in report["products"] if p["provider_geometric_accuracy_metadata_evidence"])}
     complete=(opened==8 and geo_pass==8)
     report["decision"]="RASTER_METADATA_AUDIT_COMPLETED_REVIEW_REQUIRED" if complete else "RASTER_METADATA_AUDIT_INCOMPLETE_OR_GEOREFERENCE_CHECK_FAILED"
     report["limitations"]=[
