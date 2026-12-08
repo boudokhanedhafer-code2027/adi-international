@@ -1,0 +1,59 @@
+name: ADI WATER LEAK FINDER - V8.13.7 OPERA Specification Evidence Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v8137-opera-spec-evidence-audit
+    paths:
+      - "tests/water-leak-v8137-opera-spec-evidence-audit.py"
+      - "tests/water-leak-v8136-units-calibration-evidence-audit.py"
+      - "tests/water-leak-v8134-radiometric-geometric-audit.py"
+      - "tests/water-leak-v813-asf-opera-native-raster-auth-qa.py"
+      - ".github/workflows/water-leak-v8137-opera-spec-evidence-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v8137-opera-spec-evidence-audit
+  cancel-in-progress: false
+
+jobs:
+  specification-evidence-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - name: Checkout isolated V8.13.7 branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install read-only raster audit dependencies
+        run: python -m pip install --disable-pip-version-check requests numpy rasterio affine
+      - name: Compile audit scripts
+        run: |
+          python -m py_compile tests/water-leak-v813-asf-opera-native-raster-auth-qa.py
+          python -m py_compile tests/water-leak-v8134-radiometric-geometric-audit.py
+          python -m py_compile tests/water-leak-v8136-units-calibration-evidence-audit.py
+          python -m py_compile tests/water-leak-v8137-opera-spec-evidence-audit.py
+      - name: Audit native rasters against official OPERA specification
+        run: |
+          set -o pipefail
+          python tests/water-leak-v8137-opera-spec-evidence-audit.py 2>&1 | tee v8137-opera-spec-evidence-audit.log
+      - name: Upload V8.13.7 evidence reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v8137-opera-spec-evidence-audit-${{ github.run_id }}
+          path: |
+            v8136-units-calibration-evidence-audit.json
+            v8137-opera-spec-evidence-audit.json
+            v8137-opera-spec-evidence-audit.log
+          if-no-files-found: warn
+          retention-days: 90
