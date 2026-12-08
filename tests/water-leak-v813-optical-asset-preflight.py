@@ -26,7 +26,7 @@ SAMPLES = {
     },
     "landsat-c2-l2": {
         "id": "LC09_L2SP_196056_20261201_02_T1",
-        "assets": ["SR_B4", "SR_B5", "ST_B10", "QA_PIXEL", "QA_RADSAT"],
+        "assets": ["red", "nir08", "lwir11", "qa_pixel", "qa_radsat"],
         "expected_resolution_m": {},
     },
 }
@@ -57,7 +57,7 @@ def sample_asset(href: str, name: str) -> dict:
                     "pixel_size": [abs(ds.transform.a), abs(ds.transform.e)],
                     "pilot_pixel": {"row": row, "col": col},
                     "sample_shape": [height, width],
-                    "valid_sample_pixels": int(values.size),
+                    "valid_sample_pixels": int(values.size),\n                    "sample_unique_values": [int(v) for v in np.unique(values)[:32]] if name == "SCL" or name.startswith("qa_") else None,
                     "sample_min": float(values.min()) if values.size else None,
                     "sample_max": float(values.max()) if values.size else None,
                     "scale": ds.scales[0] if ds.scales else None,
@@ -68,7 +68,7 @@ def sample_asset(href: str, name: str) -> dict:
     return result
 
 def inspect(collection: str, config: dict) -> dict:
-    out = {"collection": collection, "item_id": config["id"], "catalogue_status": "NOT_CHECKED", "assets": {}}
+    out = {"collection": collection, "item_id": config["id"], "catalogue_status": "NOT_CHECKED", "assets": {}, "available_asset_keys": []}
     try:
         response = requests.get(f"{STAC}/collections/{collection}/items/{config['id']}", timeout=45)
         response.raise_for_status()
