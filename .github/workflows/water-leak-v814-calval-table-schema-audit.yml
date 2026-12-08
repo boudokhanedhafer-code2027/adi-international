@@ -1,4 +1,4 @@
-name: ADI WATER LEAK FINDER - V8.14 CalVal Table Schema Audit
+name: ADI WATER LEAK FINDER - V8.14.1 CalVal Table Schema Audit (self-contained inventory)
 
 on:
   push:
