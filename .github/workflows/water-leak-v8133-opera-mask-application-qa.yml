@@ -1,0 +1,56 @@
+name: ADI WATER LEAK FINDER - V8.13.3 OPERA Mask Application QA
+
+on:
+  push:
+    branches:
+      - water-leak-v8133-opera-mask-application-qa
+    paths:
+      - "tests/water-leak-v8133-opera-mask-application-qa.py"
+      - "tests/water-leak-v8132-opera-mask-semantics-qa.py"
+      - "tests/water-leak-v813-asf-opera-native-raster-auth-qa.py"
+      - ".github/workflows/water-leak-v8133-opera-mask-application-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v8133-opera-mask-application-qa
+  cancel-in-progress: false
+
+jobs:
+  masked-ab-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - name: Checkout isolated validation branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install raster validation dependencies
+        run: python -m pip install --disable-pip-version-check requests numpy rasterio affine
+      - name: Compile QA scripts
+        run: |
+          python -m py_compile tests/water-leak-v813-asf-opera-native-raster-auth-qa.py
+          python -m py_compile tests/water-leak-v8132-opera-mask-semantics-qa.py
+          python -m py_compile tests/water-leak-v8133-opera-mask-application-qa.py
+      - name: Apply OPERA masks in memory and recalculate common-pixel A/B metrics
+        run: |
+          set -o pipefail
+          python tests/water-leak-v8133-opera-mask-application-qa.py 2>&1 | tee v8133-opera-mask-application-qa.log
+      - name: Upload V8.13.3 report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v8133-opera-mask-application-qa-${{ github.run_id }}
+          path: |
+            v8133-opera-mask-application-qa.json
+            v8133-opera-mask-application-qa.log
+          if-no-files-found: warn
+          retention-days: 90
