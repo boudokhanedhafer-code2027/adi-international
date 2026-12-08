@@ -14,7 +14,8 @@ import rasterio
 import requests
 from pystac import Item
 from rasterio.windows import Window
-from rasterio.warp import transform as transform_coords
+from rasterio.transform import Affine
+from rasterio.warp import Resampling, reproject, transform as transform_coords
 
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
 LON, LAT = -4.020, 5.416
@@ -242,6 +243,43 @@ def _stats(values: np.ndarray) -> dict:
     return {"count": int(finite.size), "min": float(finite.min()),
             "max": float(finite.max()), "mean": float(finite.mean())}
 
+
+def _read_scl_on_band_window(item, band_grid: dict) -> np.ndarray:
+    """Nearest-neighbour SCL QA lookup on a spectral band's native window grid.
+
+    Only the categorical mask is mapped to the 10 m grid. Reflectance data are
+    never resampled. The operation uses both assets' CRS and affine transforms.
+    """
+    asset = item.assets.get("SCL")
+    if asset is None:
+        raise ValueError("missing Sentinel-2 SCL asset")
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+        with rasterio.open(asset.href) as ds:
+            xx, yy = transform_coords("EPSG:4326", ds.crs, [LON], [LAT])
+            row, col = ds.index(xx[0], yy[0])
+            if not (0 <= row < ds.height and 0 <= col < ds.width):
+                raise ValueError("pilot centre outside SCL asset")
+            width, height = min(WINDOW_SIZE, ds.width), min(WINDOW_SIZE, ds.height)
+            c0 = max(0, min(col - width // 2, ds.width - width))
+            r0 = max(0, min(row - height // 2, ds.height - height))
+            win = Window(c0, r0, width, height)
+            source = ds.read(1, window=win, masked=True)
+            source_data = np.asarray(source.filled(0), dtype=np.uint8)
+            aligned = np.zeros(tuple(band_grid["shape"]), dtype=np.uint8)
+            reproject(
+                source=source_data,
+                destination=aligned,
+                src_transform=ds.window_transform(win),
+                src_crs=ds.crs,
+                src_nodata=0,
+                dst_transform=Affine(*band_grid["transform"]),
+                dst_crs=band_grid["crs"],
+                dst_nodata=0,
+                resampling=Resampling.nearest,
+            )
+            return aligned
+
+
 def scaled_value_qa(item, collection: str, metadata_result: dict | None = None) -> dict:
     """Apply acquisition metadata scale/offset to small native samples; never mix sensors."""
     try:
@@ -272,10 +310,37 @@ def scaled_value_qa(item, collection: str, metadata_result: dict | None = None) 
                 dn = np.asarray(raw.filled(0), dtype=np.float64)
                 valid = (~np.ma.getmaskarray(raw)) & (dn != 0)
                 offset = offsets[band_ids[band]]
-                out[band] = {"native_grid": grid, "formula": f"(DN + {offset}) / {quant}",
-                             "valid_nonfill_sample_pixels": int(valid.sum()),
-                             "scaled_surface_reflectance": _stats((dn[valid] + offset) / quant)}
-            out["mask_note"] = "SCL 20 m classes remain independent; no resampling/alignment to 10 m B04/B08."
+                reflectance = (dn + offset) / quant
+                scl_on_grid = _read_scl_on_band_window(item, grid)
+                # Keep only SCL surface classes: vegetation, bare soil, water.
+                # All cloud, shadow, cirrus, snow, defective, dark and no-data
+                # categories are conservatively excluded from this local QA.
+                scl_clear = np.isin(scl_on_grid, (4, 5, 6))
+                qa_valid = valid & scl_clear & np.isfinite(reflectance)
+                out[band] = {
+                    "native_grid": grid,
+                    "formula": f"(DN + {offset}) / {quant}",
+                    "valid_nonfill_sample_pixels": int(valid.sum()),
+                    "raw_dn_stats_before_scl_mask": _stats(dn[valid]),
+                    "scl_aligned_surface_pixels": int(scl_clear.sum()),
+                    "scl_masked_valid_pixels": int(qa_valid.sum()),
+                    "scl_masked_fraction_of_valid_pixels": (
+                        float(qa_valid.sum() / valid.sum()) if valid.sum() else None
+                    ),
+                    "scaled_surface_reflectance_unmasked": _stats(reflectance[valid]),
+                    "scaled_surface_reflectance_scl_masked": _stats(reflectance[qa_valid]),
+                    "scl_masked_reflectance_gt_1_fraction": (
+                        float(np.count_nonzero(reflectance[qa_valid] > 1.0) / qa_valid.sum())
+                        if qa_valid.any() else None
+                    ),
+                    "scl_masking_status": "CATEGORICAL_QA_MASK_APPLIED_NEAREST_NEIGHBOUR",
+                }
+            out["mask_note"] = (
+                "SCL classes 4/5/6 mapped to each 10 m band's native sample grid "
+                "with CRS/affine-aware nearest-neighbour lookup; only the categorical "
+                "mask is mapped, never reflectance. Cloud/shadow/cirrus/snow/dark/"
+                "defective/no-data classes excluded. Local QA only, not scene-wide validation."
+            )
             out["radiometric_validation"] = "NOT_VALIDATED"
             return out
         def metadata_number(suffix: str) -> float:
@@ -565,11 +630,11 @@ def main() -> int:
         "limitations": [
             "A maximum of four candidates per collection were inspected after STAC footprint intersection with the configured pilot centre and the collection-specific cloud ceiling.",
             "STAC footprint intersection confirms scene geometry covers the pilot centre. Only the first STAC response page (limit 100) was ranked; archive-wide cloud ranking is not established.",
-            "Scene-wide cloud metadata is only a filter/ranking aid. Sentinel-2 SCL local classes are reported separately and are not applied to 10 m reflectance statistics because no resampling/alignment is performed.",
+            "Scene-wide cloud metadata is only a filter/ranking aid. Sentinel-2 categorical SCL QA classes are mapped to each 10 m sample grid by CRS/affine-aware nearest-neighbour lookup; reflectance is not resampled and the local mask is not scene-wide validation.",
             "Only small native asset windows were sampled; full-scene validity is not established.",
             "Asset access and valid pixels do not validate radiometric calibration or atmospheric correction.",
             "Scaled values use metadata factors on small native pilot windows only; this is not full-scene or independent radiometric validation.",
-            "Sentinel-2 SCL at 20 m is not resampled or aligned to 10 m B04/B08.",
+            "Sentinel-2 SCL categorical classes are nearest-neighbour mapped to the local 10 m QA grid using explicit CRS/affine transforms; reflectance values remain on their native 10 m grid and are not resampled.",
             "Landsat NDVI is calculated only within one scene after exact native-grid equality and QA/fill masking.",
             "Sentinel-2 and Landsat raw values are never directly subtracted or averaged.",
             "Native grid CRS, affine transforms, dimensions, bounds, and pixel sizes were inspected. Same-sensor acquisition grids were compared for pixel-lattice compatibility only; no image matching, control-point validation, resampling, or warping was performed.",
