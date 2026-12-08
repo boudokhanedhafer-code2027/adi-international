@@ -165,6 +165,7 @@ def main():
         "download_destination": "ephemeral GitHub Actions runner temporary storage",
         "archives_published_as_artifacts": False,
         "targets": [],
+        "earthdata_auth_status": "NOT_ATTEMPTED",
         "full_product_downloaded": False,
         "zip_integrity_validated": False,
         "raster_opened": False,
@@ -178,7 +179,16 @@ def main():
         report["decision"] = "BLOCKED_EARTHDATA_GITHUB_SECRETS_MISSING"
         return report
 
-    session = asf.ASFSession().auth_with_creds(username, password)
+    session = asf.ASFSession()
+    try:
+        session.auth_with_creds(username, password)
+        report["earthdata_auth_status"] = "AUTHENTICATED"
+    except Exception as exc:
+        # Continue with an anonymous ASF session: some archive URLs may be public.
+        report["earthdata_auth_status"] = "AUTH_FAILED_ANONYMOUS_FALLBACK"
+        report["earthdata_auth_error_type"] = type(exc).__name__
+        session = asf.ASFSession()
+
     all_downloaded = True
     all_zip_valid = True
     all_rasters_opened = True
@@ -204,6 +214,29 @@ def main():
                     raise RuntimeError("ASF catalogue metadata URL missing")
                 product_url = build_product_url(metadata_url)
                 row["product_url"] = safe_url_parts(product_url)
+                # Confirm anonymous/authenticated access to actual ZIP bytes before
+                # committing to a multi-hundred-megabyte download.
+                with session.get(
+                    product_url,
+                    headers={"Range": "bytes=0-3", "Accept-Encoding": "identity"},
+                    stream=True,
+                    allow_redirects=True,
+                    timeout=(30, 90),
+                ) as probe:
+                    probe_status = probe.status_code
+                    first_four = next(probe.iter_content(chunk_size=4), b"")
+                    row["range_probe"] = {
+                        "http_status": probe_status,
+                        "content_type": probe.headers.get("Content-Type"),
+                        "content_range": probe.headers.get("Content-Range"),
+                        "zip_signature_valid": first_four[:4] in (b"PK\\x03\\x04", b"PK\\x05\\x06", b"PK\\x07\\x08"),
+                    }
+                if not row["range_probe"]["zip_signature_valid"]:
+                    raise RuntimeError(
+                        "ASF ZIP access probe failed; HTTP "
+                        + str(row["range_probe"]["http_status"])
+                        + "; full download was not attempted"
+                    )
                 zip_path = os.path.join(temp_dir, granule + ".zip")
                 row["download"] = download_archive(session, product_url, zip_path)
                 inspection = inspect_archive(zip_path)
