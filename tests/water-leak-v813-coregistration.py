@@ -200,12 +200,14 @@ def tiepoint_qa(a,b,valid,meta,pol):
         "scale":round(scale,7),"rotation_degrees":round(rot,6),
         "spatial_cells_4x4":len(cells),"spatial_cells":[list(x) for x in sorted(cells)],
         "gate_pass":passed,"tie_points_sample":sample,
-        "interpretation":"Geometric diagnostic only; not calibration, leak detection or buried-asset proof."}
+        "interpretation":"Relative image tie-point consistency only; not absolute geolocation accuracy, ground-control validation, radiometric calibration, leak detection or buried-asset proof."}
 
 def main():
     report={"version":"V8.13-SAR-native-grid-tiepoint-QA","area":AREA,
         "aoi_bbox_wgs84":BBOX,"acquisitions":[{"id":A_ID},{"id":B_ID}],
-        "metadata_gate":None,"results":{},"final_gate_pass":False,
+        "metadata_gate":None,"results":{},"final_gate_pass":False,"relative_tiepoint_gate_pass":False,
+        "absolute_geolocation_gate_pass":False,
+        "absolute_geolocation_status":"NOT_VALIDATED_GROUND_CONTROL_POINTS_REQUIRED",
         "gps_candidates_enabled":False,"radiometric_calibration":"NOT_VALIDATED",
         "execution_status":"INCOMPLETE","decision":"DIAGNOSTIC_INCOMPLETE_NO_SCIENTIFIC_CONCLUSION"}
     stage="STAC acquisition lookup"
@@ -228,10 +230,13 @@ def main():
                     "error_type":type(e).__name__,"error":str(e)[:1000]}
             report["results"][pol]=result
             print(pol.upper(),json.dumps(result,ensure_ascii=False)[:10000])
-        report["final_gate_pass"]=bool(report["metadata_gate"]["gate_pass"] and
+        report["relative_tiepoint_gate_pass"]=bool(report["metadata_gate"]["gate_pass"] and
             set(report["results"])=={"vv","vh"} and all(x.get("gate_pass") is True for x in report["results"].values()))
+        report["final_gate_pass"]=report["relative_tiepoint_gate_pass"]
+        report["absolute_geolocation_gate_pass"]=False
+        report["absolute_geolocation_status"]="NOT_VALIDATED_GROUND_CONTROL_POINTS_REQUIRED"
         report["execution_status"]="COMPLETED"
-        report["decision"]="TIEPOINT_QA_PASSED_NOT_LEAK_OR_GPS_APPROVAL" if report["final_gate_pass"] else "COREGISTRATION_GATE_BLOCKED"
+        report["decision"]="RELATIVE_TIEPOINT_QA_PASSED_ABSOLUTE_GEOLOCATION_NOT_VALIDATED_NO_LEAK_OR_GPS_APPROVAL" if report["relative_tiepoint_gate_pass"] else "RELATIVE_TIEPOINT_QA_BLOCKED"
         report["stage"]="completed"
     except Exception as e:
         report.update({"execution_status":"INCOMPLETE","stage":stage,"final_gate_pass":False,
