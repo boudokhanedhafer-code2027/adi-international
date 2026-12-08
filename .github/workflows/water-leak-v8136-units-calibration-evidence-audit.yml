@@ -1,0 +1,57 @@
+name: ADI WATER LEAK FINDER - V8.13.6 Units and Calibration Evidence Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v8136-units-calibration-evidence-audit
+    paths:
+      - "tests/water-leak-v8136-units-calibration-evidence-audit.py"
+      - "tests/water-leak-v8134-radiometric-geometric-audit.py"
+      - "tests/water-leak-v813-asf-opera-native-raster-auth-qa.py"
+      - ".github/workflows/water-leak-v8136-units-calibration-evidence-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v8136-units-calibration-evidence-audit
+  cancel-in-progress: false
+
+jobs:
+  evidence-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - name: Checkout isolated validation branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install read-only raster QA dependencies
+        run: python -m pip install --disable-pip-version-check requests numpy rasterio affine
+      - name: Compile audit scripts
+        run: |
+          python -m py_compile tests/water-leak-v813-asf-opera-native-raster-auth-qa.py
+          python -m py_compile tests/water-leak-v8134-radiometric-geometric-audit.py
+          python -m py_compile tests/water-leak-v8136-units-calibration-evidence-audit.py
+      - name: Audit explicit units and calibration evidence
+        run: |
+          set -o pipefail
+          python tests/water-leak-v8136-units-calibration-evidence-audit.py 2>&1 | tee v8136-units-calibration-evidence-audit.log
+      - name: Upload V8.13.6 evidence report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v8136-units-calibration-evidence-audit-${{ github.run_id }}
+          path: |
+            v8134-radiometric-geometric-audit.json
+            v8136-units-calibration-evidence-audit.json
+            v8136-units-calibration-evidence-audit.log
+          if-no-files-found: warn
+          retention-days: 90
