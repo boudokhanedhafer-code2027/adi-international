@@ -35,6 +35,70 @@ COLLECTION_CONFIG = {
 DATE_START = "2025-01-01T00:00:00Z"
 DATE_END = "2026-12-08T23:59:59Z"
 PILOT_BBOX = [-4.05, 5.35, -3.95, 5.45]
+def sample_asset(href: str, name: str) -> dict:
+    result = {"asset": name, "status": "NOT_CHECKED"}
+    try:
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+            with rasterio.open(href) as ds:
+                xx, yy = transform_coords("EPSG:4326", ds.crs, [LON], [LAT])
+                row, col = ds.index(xx[0], yy[0])
+                if not (0 <= row < ds.height and 0 <= col < ds.width):
+                    return {**result, "status": "PILOT_CENTRE_OUTSIDE_ASSET"}
+                width, height = min(WINDOW_SIZE, ds.width), min(WINDOW_SIZE, ds.height)
+                c0 = max(0, min(col - width // 2, ds.width - width))
+                r0 = max(0, min(row - height // 2, ds.height - height))
+                arr = ds.read(1, window=Window(c0, r0, width, height), masked=True)
+                values = np.asarray(arr.compressed())
+                unique_values, unique_counts = np.unique(values, return_counts=True)
+                value_histogram = {str(int(v)): int(c) for v, c in zip(unique_values, unique_counts)}
+                qa_interpretation = None
+                if name == "SCL":
+                    scl_names = {
+                        0: "no_data", 1: "saturated_or_defective", 2: "dark_area_pixels",
+                        3: "cloud_shadows", 4: "vegetation", 5: "bare_soils",
+                        6: "water", 7: "cloud_low_probability_or_unclassified",
+                        8: "cloud_medium_probability", 9: "cloud_high_probability",
+                        10: "thin_cirrus", 11: "snow_or_ice"
+                    }
+                    qa_interpretation = {
+                        scl_names.get(int(v), f"class_{int(v)}"): int(c)
+                        for v, c in zip(unique_values, unique_counts)
+                    }
+                elif name == "qa_pixel":
+                    bit_names = {
+                        "dilated_cloud": 1, "cirrus": 2, "cloud": 3,
+                        "cloud_shadow": 4, "snow": 5, "clear": 6, "water": 7
+                    }
+                    qa_interpretation = {
+                        flag: int(np.count_nonzero((values.astype(np.uint16) & (1 << bit)) != 0))
+                        for flag, bit in bit_names.items()
+                    }
+                elif name == "qa_radsat":
+                    qa_interpretation = {"nonzero_saturated_pixels": int(np.count_nonzero(values != 0))}
+                result.update({
+                    "status": "OPEN_AND_READ_OK",
+                    "driver": ds.driver,
+                    "crs": str(ds.crs) if ds.crs else None,
+                    "width": ds.width, "height": ds.height,
+                    "dtype": ds.dtypes[0] if ds.count else None,
+                    "nodata": ds.nodata,
+                    "transform": list(ds.transform)[:6],
+                    "pixel_size": [abs(ds.transform.a), abs(ds.transform.e)],
+                    "pilot_pixel": {"row": row, "col": col},
+                    "sample_shape": [height, width],
+                    "valid_sample_pixels": int(values.size),
+                    "sample_unique_values": [int(v) for v in unique_values[:32]] if name == "SCL" or name.startswith("qa_") else None,
+                    "sample_value_histogram": value_histogram if name == "SCL" or name.startswith("qa_") else None,
+                    "qa_interpretation_counts": qa_interpretation,
+                    "sample_min": float(values.min()) if values.size else None,
+                    "sample_max": float(values.max()) if values.size else None,
+                    "scale": ds.scales[0] if ds.scales else None,
+                    "offset": ds.offsets[0] if ds.offsets else None,
+                })
+    except Exception as exc:
+        result.update({"status": "OPEN_FAILED", "error": f"{type(exc).__name__}: {exc}"})
+    return result
+
 def search_collection(collection: str, config: dict) -> list[dict]:
     body = {
         "collections": [collection],
