@@ -17,7 +17,7 @@ from rasterio.windows import Window
 from rasterio.warp import transform as transform_coords
 
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
-LON, LAT = -4.0, 5.4
+LON, LAT = -4.020, 5.416
 COLLECTION_CONFIG = {
     "sentinel-2-l2a": {
         "assets": ["B04", "B08", "B11", "SCL"],
@@ -356,9 +356,11 @@ def compare_acquisition_grids(results: list[dict]) -> dict:
     return out
 
 def search_collection(collection: str, config: dict) -> list[dict]:
+    # Use the configured Abobo pilot centre, not a broad bbox intersection.
+    # STAC intersects returns scenes whose footprint contains this point.
     body = {
         "collections": [collection],
-        "bbox": PILOT_BBOX,
+        "intersects": {"type": "Point", "coordinates": [LON, LAT]},
         "datetime": f"{DATE_START}/{DATE_END}",
         "limit": 100,
     }
@@ -368,14 +370,9 @@ def search_collection(collection: str, config: dict) -> list[dict]:
     def cloud(item):
         value = item.get("properties", {}).get("eo:cloud_cover")
         return float(value) if value is not None else 999.0
-    # Prioritize the clearest catalogue candidates, then more recent acquisitions.
-    features.sort(
-        key=lambda item: (
-            cloud(item),
-            item.get("properties", {}).get("datetime", "")
-        ),
-        reverse=False
-    )
+    # Enforce the configured scene-wide cloud ceiling, then rank clearest first.
+    features = [item for item in features if cloud(item) <= config["max_cloud_cover"]]
+    features.sort(key=lambda item: (cloud(item), item.get("properties", {}).get("datetime", "")))
     return features[:config["max_scenes"]]
 
 def inspect_item(collection: str, config: dict, raw: dict, rank: int) -> dict:
@@ -432,7 +429,8 @@ def main() -> int:
             items = search_collection(collection, config)
             search_summary[collection] = {
                 "search_status": "OK",
-                "items_returned_in_bbox_and_period": len(items),
+                "items_returned_covering_pilot_centre_and_period": len(items),
+                "catalogue_footprint_filter": "STAC intersects Point at configured pilot centre",
                 "max_scenes_inspected": config["max_scenes"],
                 "catalogue_cloud_threshold_pct": config["max_cloud_cover"],
             }
@@ -442,7 +440,7 @@ def main() -> int:
             search_summary[collection] = {
                 "search_status": "ERROR",
                 "error": f"{type(exc).__name__}: {exc}",
-                "items_returned_in_bbox_and_period": 0,
+                "items_returned_covering_pilot_centre_and_period": 0,
             }
     same_sensor_grid_comparison = compare_acquisition_grids(results)
     checks = {}
@@ -462,7 +460,7 @@ def main() -> int:
         }
     report = {
         "project": "ADI WATER LEAK FINDER V8.13",
-        "stage": "SENSOR_SPECIFIC_SCALED_NATIVE_PIXEL_QA",
+        "stage": "PILOT_CENTRE_FILTERED_SENSOR_SPECIFIC_SCALED_NATIVE_PIXEL_QA",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "mode": "READ_ONLY_SENSOR_SPECIFIC_SCALED_NATIVE_PIXEL_QA_NO_CROSS_SENSOR_ARITHMETIC",
         "pilot_centre_wgs84": [LON, LAT],
@@ -479,8 +477,8 @@ def main() -> int:
         "leak_inference_enabled": False,
         "decision": "SCALED_SAMPLE_VALUES_COMPUTED_FULL_RADIOMETRIC_AND_GEOMETRIC_QA_STILL_REQUIRED",
         "limitations": [
-            "A maximum of four low-cloud catalogue candidates per collection were inspected.",
-            "Scene-wide cloud metadata is only a ranking aid; pilot-centre QA flags govern local suitability.",
+            "A maximum of four candidates per collection were inspected after STAC footprint intersection with the configured pilot centre and the collection-specific cloud ceiling.",
+            "STAC footprint intersection confirms scene geometry covers the pilot centre; scene-wide cloud metadata is a filter/ranking aid, while local QA flags govern sample suitability.",
             "Only small native asset windows were sampled; full-scene validity is not established.",
             "Asset access and valid pixels do not validate radiometric calibration or atmospheric correction.",
             "Scaled values use metadata factors on small native pilot windows only; this is not full-scene or independent radiometric validation.",
