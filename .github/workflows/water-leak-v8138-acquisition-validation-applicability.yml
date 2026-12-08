@@ -1,0 +1,56 @@
+name: ADI WATER LEAK FINDER - V8.13.8 Acquisition Validation Applicability Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v8138-acquisition-validation-applicability
+    paths:
+      - "tests/water-leak-v8138-acquisition-validation-applicability.py"
+      - "tests/water-leak-v8134-radiometric-geometric-audit.py"
+      - "tests/water-leak-v813-asf-opera-native-raster-auth-qa.py"
+      - ".github/workflows/water-leak-v8138-acquisition-validation-applicability.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v8138-acquisition-validation-applicability
+  cancel-in-progress: false
+
+jobs:
+  acquisition-validation-applicability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - name: Checkout isolated V8.13.8 branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install read-only raster audit dependencies
+        run: python -m pip install --disable-pip-version-check requests numpy rasterio affine
+      - name: Compile audit scripts
+        run: |
+          python -m py_compile tests/water-leak-v813-asf-opera-native-raster-auth-qa.py
+          python -m py_compile tests/water-leak-v8134-radiometric-geometric-audit.py
+          python -m py_compile tests/water-leak-v8138-acquisition-validation-applicability.py
+      - name: Audit acquisition-level validation applicability
+        run: |
+          set -o pipefail
+          python tests/water-leak-v8138-acquisition-validation-applicability.py 2>&1 | tee v8138-acquisition-validation-applicability.log
+      - name: Upload V8.13.8 evidence reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v8138-acquisition-validation-applicability-${{ github.run_id }}
+          path: |
+            v8138-acquisition-validation-applicability.json
+            v8138-acquisition-validation-applicability.log
+          if-no-files-found: warn
+          retention-days: 90
