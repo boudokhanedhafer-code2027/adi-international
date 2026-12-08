@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read-only ASF OPERA RTC-S1 native-grid and raster metadata QA for Abobo.
 
+Raster statistics are descriptive only; the separate OPERA quality mask is not yet applied.
+
 Inspects two repeat-burst acquisition pairs and VV/VH GeoTIFFs. It does not
 calibrate imagery, resample pixels, diagnose leaks, or generate GPS candidates.
 """
