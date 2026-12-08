@@ -22,16 +22,16 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install HTTP client
-        run: python -m pip install --disable-pip-version-check requests
+        run: python -m pip install --disable-pip-version-check requests rasterio numpy
       - name: Search ASF OPERA RTC-S1 catalogue over Abobo
         run: python tests/water-leak-v813-asf-opera-rtc-preflight.py
-      - name: Upload ASF catalogue report and GeoJSON
+      - name: Compile and run OPERA native raster QA\n        run: |\n          python -m py_compile tests/water-leak-v813-asf-opera-native-raster-qa.py\n          python tests/water-leak-v813-asf-opera-native-raster-qa.py\n      - name: Upload ASF catalogue report and GeoJSON
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: v813-asf-opera-rtc-abobo-preflight-${{ github.run_id }}
           path: |
             v813-asf-opera-rtc-abobo-preflight.json
-            v813-asf-opera-rtc-abobo-results.geojson
+            v813-asf-opera-rtc-abobo-results.geojson\n            v813-asf-opera-native-raster-qa.json
           if-no-files-found: warn
           retention-days: 90
