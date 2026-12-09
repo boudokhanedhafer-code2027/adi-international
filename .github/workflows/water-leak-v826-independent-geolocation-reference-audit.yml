@@ -1,0 +1,41 @@
+name: ADI WATER LEAK FINDER - V8.26 Independent Geolocation Reference Audit
+on:
+  push:
+    branches:
+      - water-leak-v826-independent-geolocation-reference-audit
+    paths:
+      - "tests/water-leak-v826-independent-geolocation-reference-audit.py"
+      - ".github/workflows/water-leak-v826-independent-geolocation-reference-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-geolocation-reference-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated V8.26 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v826-independent-geolocation-reference-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install audit dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v826-independent-geolocation-reference-audit.py
+      - name: Search independent reference catalogs
+        run: |
+          set -o pipefail
+          python tests/water-leak-v826-independent-geolocation-reference-audit.py 2>&1 | tee v826-independent-geolocation-reference-audit.log
+      - name: Upload V8.26 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v826-independent-geolocation-reference-audit-${{ github.run_id }}
+          path: |
+            v826-independent-geolocation-reference-audit.json
+            v826-independent-geolocation-reference-audit.log
+          if-no-files-found: warn
+          retention-days: 90
