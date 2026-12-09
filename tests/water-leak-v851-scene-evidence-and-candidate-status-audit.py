@@ -118,3 +118,5 @@ def main():
       "ranking_recomputed":False},indent=2,ensure_ascii=False))
 
 if __name__=="__main__":main()
+
+# Trigger isolated V8.51 audit after workflow registration.
