@@ -68,7 +68,12 @@ def main():
             "v849_missing_evidence":prior.get("missing_scene_specific_evidence",[]),
             "item_links_relevant_to_provenance":links,"asset_inventory":asset_inventory,
             "metadata_matches_relevant_to_processing":relevant,
-            "stac_item_contains_explicit_processing_manifest":bool(links or relevant)})
+            "explicit_manifest_links":[x for x in f.get("links",[]) if re.search(r"(processing[-_]?manifest|provenance[-_]?manifest|rtc[-_]?manifest)",str(x.get("rel",""))+" "+str(x.get("title","")),re.I)],
+            "explicit_manifest_asset_keys":[k for k,v in assets.items() if re.search(r"(processing[-_]?manifest|provenance[-_]?manifest|rtc[-_]?manifest)",k+" "+str(v.get("title",""))+" "+str(v.get("description","")),re.I)],
+            "stac_item_contains_explicit_processing_manifest":False})
+
+    for item in evidence:
+        item["stac_item_contains_explicit_processing_manifest"]=bool(item["explicit_manifest_links"] or item["explicit_manifest_asset_keys"])
 
     candidates=changes.get("candidates",[])
     expected_count=changes.get("candidate_count")
@@ -120,3 +125,5 @@ def main():
 if __name__=="__main__":main()
 
 # Trigger isolated V8.51 audit after workflow registration.
+
+# V8.51.1: generic metadata keywords are not accepted as explicit manifests.
