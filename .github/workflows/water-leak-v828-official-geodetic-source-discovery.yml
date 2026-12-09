@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.28 Official Geodetic Source Discovery
+on:
+  push:
+    branches:
+      - water-leak-v828-official-geodetic-source-discovery
+    paths:
+      - "tests/water-leak-v828-official-geodetic-source-discovery.py"
+      - ".github/workflows/water-leak-v828-official-geodetic-source-discovery.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  official-geodetic-source-discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated V8.28 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v828-official-geodetic-source-discovery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v828-official-geodetic-source-discovery.py
+      - name: Discover official source routes (read-only)
+        run: |
+          set -o pipefail
+          python tests/water-leak-v828-official-geodetic-source-discovery.py 2>&1 | tee v828-official-geodetic-source-discovery.log
+      - name: Upload V8.28 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v828-official-geodetic-source-discovery-${{ github.run_id }}
+          path: |
+            v828-official-geodetic-source-discovery.json
+            v828-official-geodetic-source-discovery.log
+          if-no-files-found: warn
+          retention-days: 90
