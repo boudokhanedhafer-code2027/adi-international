@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.72 Integrated Radar Optical Evidence
+on:
+  push:
+    branches: [water-leak-v872-integrated-radar-optical]
+    paths:
+      - "tests/water-leak-v872-integrated-radar-optical.py"
+      - ".github/workflows/water-leak-v872-integrated-radar-optical.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrated-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Checkout isolated V8.72 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v872-integrated-radar-optical
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj requests shapely
+      - name: Rebuild source evidence chain through V8.70
+        run: |
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+          python tests/water-leak-v863-candidate-geospatial-qa.py
+          python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+          python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+          python tests/water-leak-v866-independent-evidence-confidence-scoring.py || python tests/water-leak-v866-evidence-confidence-scoring.py
+          python tests/water-leak-v867-independent-evidence-readiness.py
+          python tests/water-leak-v868-sentinel1-radar-map-labels.py
+          python tests/water-leak-v869-independent-optical-catalog.py
+          python tests/water-leak-v870-optical-pixel-pointing.py
+      - name: Calibrate Sentinel-2 from product XML and integrate optical context
+        run: |
+          set -o pipefail
+          python tests/water-leak-v872-integrated-radar-optical.py 2>&1 | tee v872-integrated-evidence.log
+      - name: Upload integrated GIS evidence map and QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v872-integrated-radar-optical-evidence
+          path: |
+            v872-radar-optical-evidence.json
+            v872-radar-optical-evidence.csv
+            v872-radar-optical-evidence-map.geojson
+            v872-integrated-evidence-qa.json
+            v872-integrated-evidence.log
+          if-no-files-found: warn
+          retention-days: 30
+# Isolated evidence workflow only: no merge, production deployment, or ADI commerce changes.
+# Satellite data are contextual indicators; no leak or buried-asset detection claim.
