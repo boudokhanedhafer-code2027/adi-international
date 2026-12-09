@@ -1,0 +1,40 @@
+name: ADI WATER LEAK FINDER - V8.29 IGS Nearest Station Audit
+run-name: V8.29 read-only IGS station proximity audit
+on:
+  push:
+    branches:
+      - water-leak-v829-igs-nearest-station-audit
+    paths:
+      - "tests/water-leak-v829-igs-nearest-station-audit.py"
+      - ".github/workflows/water-leak-v829-igs-nearest-station-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  igs-nearest-station-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout isolated V8.29 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v829-igs-nearest-station-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v829-igs-nearest-station-audit.py
+      - name: Fetch IGS catalogue and calculate distances (read-only)
+        run: |
+          set -o pipefail
+          python tests/water-leak-v829-igs-nearest-station-audit.py 2>&1 | tee v829-igs-nearest-station-audit.log
+      - name: Upload V8.29 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v829-igs-nearest-station-audit-${{ github.run_id }}
+          path: |
+            v829-igs-nearest-station-audit.json
+            v829-igs-nearest-station-audit.log
+          if-no-files-found: warn
+          retention-days: 90
