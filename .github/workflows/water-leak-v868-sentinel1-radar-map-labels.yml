@@ -1,0 +1,65 @@
+name: ADI WATER LEAK FINDER - V8.68 Sentinel-1 Radar Anomaly Map Labels
+on:
+  push:
+    branches:
+      - water-leak-v868-sentinel1-radar-map-labels
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v863-candidate-geospatial-qa.py"
+      - "tests/water-leak-v864-temporal-radiometric-comparability-audit.py"
+      - "tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py"
+      - "tests/water-leak-v866-evidence-confidence-scoring.py"
+      - "tests/water-leak-v867-independent-evidence-readiness.py"
+      - "tests/water-leak-v868-sentinel1-radar-map-labels.py"
+      - ".github/workflows/water-leak-v868-sentinel1-radar-map-labels.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sentinel1-radar-map-labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.68 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v868-sentinel1-radar-map-labels
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild V8.43 paired Abobo raster
+        run: python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+      - name: Rebuild V8.45 exploratory anomaly candidates
+        run: python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+      - name: Re-run V8.63 geospatial QA
+        run: python tests/water-leak-v863-candidate-geospatial-qa.py
+      - name: Re-run V8.64 comparability audit
+        run: python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+      - name: Rebuild V8.65 cause hypotheses
+        run: python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+      - name: Rebuild V8.66 confidence schema
+        run: python tests/water-leak-v866-evidence-confidence-scoring.py
+      - name: Build V8.67 independent evidence register
+        run: python tests/water-leak-v867-independent-evidence-readiness.py
+      - name: Apply V8.68 Sentinel-1 radar map labels
+        run: |
+          set -o pipefail
+          python tests/water-leak-v868-sentinel1-radar-map-labels.py 2>&1 | tee v868-radar-map-labels.log
+      - name: Upload V8.68 GIS map layer and QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v868-sentinel1-radar-anomalies-map
+          path: |
+            v868-sentinel1-radar-anomalies-map.geojson
+            v868-sentinel1-radar-anomalies-map.csv
+            v868-radar-map-labels-qa.json
+            v868-radar-map-labels.log
+          if-no-files-found: warn
+          retention-days: 30
+# Isolated branch only. No main merge, production deployment or commerce changes.
+# No invented coordinates, causes, confidence percentages or leak diagnoses.
