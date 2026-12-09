@@ -14,6 +14,7 @@ FICHES=Path("v847-candidate-fiches")
 OUT=Path("v848-map-fiches-content-audit.json")
 CENTER_LAT,CENTER_LON=5.416,-4.020
 RADIUS_M=1500.0
+RADAR_LABEL="Anomalie radar Sentinel-1 — à vérifier sur le terrain"
 NS={"k":"http://www.opengis.net/kml/2.2"}
 
 def require(ok,msg):
@@ -53,6 +54,8 @@ def main():
     root=ET.parse(KML).getroot()
     kml_marks=root.findall(".//k:Placemark",NS)
     require(len(kml_marks)==n,"KML placemark count mismatch")
+    require(html.count(RADAR_LABEL)>=n+1,"HTML map legend or per-marker Sentinel-1 radar labels missing")
+    require(all(RADAR_LABEL in (pm.findtext("k:description",default="",namespaces=NS)) for pm in kml_marks),"KML placemark missing explicit Sentinel-1 radar anomaly label")
     kml_by_id={}
     for pm in kml_marks:
         name=pm.findtext("k:name",namespaces=NS)
@@ -85,6 +88,8 @@ def main():
         fiche=json.loads((FICHES/f"{cid}.json").read_text())
         require(fiche.get("id")==cid and fiche.get("position",{}).get("surveyed") is False,
                 f"{cid}: fiche identity/survey flag invalid")
+        require(fiche.get("map_display_label")==RADAR_LABEL and fiche.get("map_category")=="SENTINEL1_RADAR_ANOMALY",
+                f"{cid}: fiche missing explicit Sentinel-1 radar anomaly classification")
         require(fiche.get("position",{}).get("gps_accuracy_m") is None,
                 f"{cid}: fiche must not claim GPS accuracy")
         require(abs(fiche["position"]["latitude"]-lat)<1e-8 and abs(fiche["position"]["longitude"]-lon)<1e-8,
@@ -98,7 +103,7 @@ def main():
         require(fiche.get("leak_confirmed",False) is False,
                 f"{cid}: fiche incorrectly claims leak confirmation")
         md=(FICHES/f"{cid}.md").read_text()
-        require(cid in md and "NON VÉRIFIÉ" in md and "ne démontre pas une fuite" in md,
+        require(cid in md and RADAR_LABEL in md and "NON VÉRIFIÉ" in md and "ne démontre pas une fuite" in md,
                 f"{cid}: Markdown fiche missing safety caveat")
         require(cid in html and "fuite non confirmée" in html and "précision GPS indépendante non certifiée" in html,
                 f"{cid}: map missing marker or safety caveat")
@@ -108,11 +113,12 @@ def main():
             "Unexpected number of JSON/Markdown fiches")
     result={
       "status":"V848_CONTENT_AUDIT_PASSED","candidate_count":n,
-      "checked_outputs":["HTML map","KML","manifest","GeoJSON","CSV","individual JSON fiches","individual Markdown fiches"],
+      "checked_outputs":["HTML map with visible legend and labelled popups","KML with per-placemark radar labels","manifest","GeoJSON","CSV","individual JSON fiches","individual Markdown fiches"],
       "checks":checks,
       "acquisitions":{"scene_a":sa,"scene_b":sb,"platform":pair["platform"],"orbit_state":pair["orbit_state"],"relative_orbit":pair["relative_orbit"]},
       "coordinate_policy":{"crs":"EPSG:4326 / WGS84","source":"EPSG:32630 raster affine-derived centroids",
         "provisional":True,"independent_gps_accuracy_certified":False},
+      "cartographic_label":{"text":RADAR_LABEL,"category":"SENTINEL1_RADAR_ANOMALY","checked_in":["HTML legend","HTML marker popups","KML placemark descriptions","JSON fiches","Markdown fiches"]},
       "interpretation":{"leaks_confirmed":0,"field_verification_required":True,
         "satellite_change_is_not_proof_of_leak":True},
       "isolation":{"main_modified":False,"commerce_modified":False,"production_deployed":False}
