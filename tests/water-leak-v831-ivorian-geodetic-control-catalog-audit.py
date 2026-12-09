@@ -30,7 +30,7 @@ def find_service_urls(obj):
             if k.lower()=="url" and isinstance(v,str) and re.search(r"/(FeatureServer|MapServer)(/\d+)?/?$",v,re.I): out.add(v.rstrip("/"))
             out.update(find_service_urls(v))
     elif isinstance(obj,list):
-        for v in obj: find_service_urls(v)
+        for v in obj: out.update(find_service_urls(v))
     return sorted(out)
 
 def is_geodetic(name,fields):
