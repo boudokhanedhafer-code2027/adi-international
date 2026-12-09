@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """V8.36 OCR audit of the three PNSFR pages without extractable PDF text."""
-import hashlib, json, re, subprocess, sys, tempfile
+import hashlib, io, json, os, re, subprocess, sys, tempfile, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 from pypdf import PdfReader
 
 URL="https://web.agriculture.gouv.ci/uploads/publications/176060239290.pdf"
+V835_ARTIFACT_API="https://api.github.com/repos/boudokhanedhafer-code2027/adi-international/actions/artifacts/16239646041/zip"
+EXPECTED_PDF_SHA256="c5411415c88190339e6209bb862f5f34a76e6a6c157dc193d6cef2d513e00b5d"
 PDF=Path("v836-pnsfr-source.pdf")
 OUT=Path("v836-pnsfr-target-pages-ocr-audit.json")
 OCR_OUT=Path("v836-pnsfr-target-pages-ocr.txt")
@@ -19,11 +21,38 @@ PATTERNS={
 def run(cmd):
     return subprocess.run(cmd,check=True,text=True,capture_output=True).stdout
 def main():
-    req=Request(URL,headers={"User-Agent":"Mozilla/5.0 (compatible; ADI-Water-Leak-Finder-V8.36/1.0)","Accept":"application/pdf"})
-    with urlopen(req,timeout=60) as r:
-        status,final,ctype=r.status,r.geturl(),r.headers.get("Content-Type","")
-        data=r.read(30_000_000)
-    if not data.startswith(b"%PDF-"): raise RuntimeError("Official source response is not a PDF")
+    # Prefer the official endpoint; fall back to the immutable V8.35 evidence artifact.
+    source_method="official_url"
+    status,final,ctype=200,URL,"application/pdf"
+    try:
+        req=Request(URL,headers={"User-Agent":"Mozilla/5.0 (compatible; ADI-Water-Leak-Finder-V8.36/1.0)","Accept":"application/pdf"})
+        with urlopen(req,timeout=60) as r:
+            status,final,ctype=r.status,r.geturl(),r.headers.get("Content-Type","")
+            data=r.read(30_000_000)
+    except Exception as download_error:
+        token=os.environ.get("GITHUB_TOKEN","")
+        if not token:
+            raise RuntimeError(f"Official PDF download failed and GITHUB_TOKEN is unavailable: {download_error}")
+        api_req=Request(V835_ARTIFACT_API,headers={
+            "Authorization":f"Bearer {token}",
+            "Accept":"application/vnd.github+json",
+            "X-GitHub-Api-Version":"2022-11-28",
+            "User-Agent":"ADI-Water-Leak-Finder-V8.36"
+        })
+        with urlopen(api_req,timeout=90) as r:
+            archive=r.read(30_000_000)
+        with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+            matches=[n for n in zf.namelist() if Path(n).name=="v835-pnsfr-source.pdf"]
+            if len(matches)!=1:
+                raise RuntimeError(f"Expected exactly one V8.35 source PDF in archived evidence; found {len(matches)}")
+            data=zf.read(matches[0])
+        source_method="verified_v835_artifact_fallback"
+        final="V8.35 artifact 16239646041 / v835-pnsfr-source.pdf"
+        ctype="application/pdf (archived artifact)"
+    if not data.startswith(b"%PDF-"): raise RuntimeError("Source response is not a PDF")
+    actual_sha=hashlib.sha256(data).hexdigest()
+    if actual_sha!=EXPECTED_PDF_SHA256:
+        raise RuntimeError(f"Source PDF SHA-256 mismatch: {actual_sha}")
     PDF.write_bytes(data)
     reader=PdfReader(str(PDF),strict=False)
     if len(reader.pages)<max(PAGES): raise RuntimeError("Source PDF has fewer pages than expected")
@@ -48,8 +77,8 @@ def main():
     OCR_OUT.write_text("\n\n".join(f"===== PDF PAGE {p['page']} =====\n{p['ocr_text']}" for p in pages),encoding="utf-8")
     report={
       "version":"V8.36","generated_at_utc":datetime.now(timezone.utc).isoformat(),
-      "source":{"url":final,"http_status":status,"content_type":ctype,"bytes":len(data),
-                "sha256":hashlib.sha256(data).hexdigest(),"pdf_signature_valid":True,"page_count":len(reader.pages)},
+      "source":{"url":final,"download_method":source_method,"http_status":status,"content_type":ctype,"bytes":len(data),
+                "sha256":actual_sha,"expected_sha256_verified":True,"pdf_signature_valid":True,"page_count":len(reader.pages)},
       "ocr":{"engine":"Tesseract","languages":"fra+eng","render_dpi":250,"pages_examined":PAGES,
              "characters_extracted":len(combined),"pages_with_ocr_text":[p["page"] for p in pages if p["ocr_text"].strip()]},
       "target_matches":matches,
