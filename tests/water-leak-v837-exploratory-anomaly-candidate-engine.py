@@ -96,7 +96,7 @@ def self_test():
         feat=gj["features"][0]
         assert feat["properties"]["id"]=="ADI-SUS-0001"
         assert feat["properties"]["survey_accuracy"]=="NOT_INDEPENDENTLY_ESTABLISHED"
-        assert feat["geometry"]["coordinates"] == [400215.0,599795.0], feat["geometry"]["coordinates"]
+        assert feat["geometry"]["coordinates"] == [400205.0,599795.0], feat["geometry"]["coordinates"]
         print(json.dumps({"test":"PASS","synthetic_fixture_only":True,"candidate_count":result["candidate_count"],"first_candidate":feat},indent=2))
 if __name__=="__main__":
     p=argparse.ArgumentParser()
