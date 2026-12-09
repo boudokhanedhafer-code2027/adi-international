@@ -33,6 +33,13 @@ test('affiche les 11 candidats provisoires sans certifier de GPS', async ({page}
   await expect(page.locator('.warning')).toContainText('pas des coordonnées GPS levées');
 });
 
+test('le filtre Tous réaffiche les candidats après un filtre restrictif', async ({page}) => {
+  await page.locator('#optical').selectOption('3');
+  await expect(page.locator('#candidateList .candidate')).toHaveCount(3);
+  await page.locator('#optical').selectOption('all');
+  await expect(page.locator('#candidateList .candidate')).toHaveCount(11);
+});
+
 test('importe un GeoJSON valide et affiche les propriétés', async ({page}) => {
   await upload(page,'#geoFile','valid.geojson',{type:'FeatureCollection',features:[validFeature()]});
   await expect(page.locator('#nCandidates')).toHaveText('1');
