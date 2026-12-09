@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V8.27 read-only audit of traceable surveyed geodetic control evidence.
+"""V8.27.1 read-only audit of traceable surveyed geodetic control evidence.
 
 Only explicitly supplied control-point registers are evaluated. Satellite imagery,
 DEM, image tie-points, Swarm data and ordinary map features are never promoted to
