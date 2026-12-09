@@ -109,7 +109,7 @@ def main():
                       "epsg":props.get("proj:epsg"),"samples":vals,"scl_cloud_shadow_valid":scl_ok,
                       "ndvi_from_native_dn":ndvi,"ndvi_note":"Computed from native B08/B04 DN ratio only when SCL class is clear; no reflectance scaling required for ratio."}
                 else:
-                    band_keys={"red":"SR_B4","nir":"SR_B5","temperature":"ST_B10","qa_pixel":"QA_PIXEL"}
+                    band_keys={"red":"red","nir":"nir08","temperature":"lwir11","qa_pixel":"qa_pixel"}
                     vals={k:sample(asset_url(item,a),lon,lat) for k,a in band_keys.items()}
                     qa=vals["qa_pixel"].get("raw_dn")
                     qa_ok=vals["qa_pixel"]["valid"] and qa is not None and (int(qa)&((1<<0)|(1<<1)|(1<<2)|(1<<3)|(1<<4)|(1<<5)))==0
@@ -124,7 +124,7 @@ def main():
                       "platform":props.get("platform"),"scene_cloud_percent":props.get("eo:cloud_cover"),
                       "epsg":props.get("proj:epsg"),"samples":vals,"qa_pixel_clear":qa_ok,
                       "ndvi_scaled_reflectance":ndvi,"surface_temperature_c":temp_c,
-                      "landsat_scaling":"SR=DN*0.0000275-0.2; ST(K)=DN*0.00341802+149; Celsius=K-273.15"}
+                      "landsat_scaling":"Planetary Computer Landsat C2 L2 assets red/nir08/lwir11/qa_pixel; SR=DN*0.0000275-0.2; ST(K)=DN*0.00341802+149; Celsius=K-273.15"}
                 obs["pixel_observation_valid"]=bool(
                     (obs.get("scl_cloud_shadow_valid") if collection=="sentinel-2-l2a" else obs.get("qa_pixel_clear"))
                     and (obs.get("ndvi_from_native_dn") is not None if collection=="sentinel-2-l2a" else obs.get("ndvi_scaled_reflectance") is not None))
