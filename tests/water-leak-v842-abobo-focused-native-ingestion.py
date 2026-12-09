@@ -182,3 +182,5 @@ def main():
             for ds in scene.values(): ds.close()
 
 if __name__=="__main__": main()
+
+# V8.42 trigger verification: preserve processing behavior.
