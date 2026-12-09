@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import time
 import rasterio
 from pyproj import Transformer
 
@@ -17,12 +19,41 @@ QA=Path("v870-optical-pixel-qa.json")
 SIGN="https://planetarycomputer.microsoft.com/api/sas/v1/sign"
 API="https://planetarycomputer.microsoft.com/api/stac/v1"
 UA={"User-Agent":"ADI-WLF-V8.70","Accept":"application/json"}
+SIGNED_URLS={}
 
-def get_json(url):
-    with urlopen(Request(url,headers=UA),timeout=90) as r: return json.loads(r.read())
+def get_json(url, attempts=7):
+    """Retry transient HTTP 429/5xx with Retry-After or exponential backoff."""
+    last_error=None
+    for attempt in range(attempts):
+        try:
+            with urlopen(Request(url,headers=UA),timeout=90) as r:
+                return json.loads(r.read())
+        except HTTPError as e:
+            last_error=e
+            if e.code not in (429,500,502,503,504) or attempt==attempts-1:
+                raise
+            retry_after=e.headers.get("Retry-After")
+            try:
+                delay=float(retry_after) if retry_after else min(60,2**attempt)
+            except (TypeError,ValueError):
+                delay=min(60,2**attempt)
+            delay=max(1,min(90,delay))
+            print(f"HTTP {e.code}; retry {attempt+1}/{attempts-1} after {delay:.1f}s",flush=True)
+            time.sleep(delay)
+        except URLError as e:
+            last_error=e
+            if attempt==attempts-1: raise
+            delay=min(60,2**attempt)
+            print(f"Network error; retry {attempt+1}/{attempts-1} after {delay:.1f}s: {e}",flush=True)
+            time.sleep(delay)
+    raise RuntimeError(f"Request failed after retries: {last_error}")
+
 def sign(href):
+    if href in SIGNED_URLS:
+        return SIGNED_URLS[href]
     d=get_json(SIGN+"?"+urlencode({"href":href}))
     if not d.get("href"): raise RuntimeError("SAS signing returned no href")
+    SIGNED_URLS[href]=d["href"]
     return d["href"]
 def item_by_id(collection,item_id):
     url=f"{API}/collections/{collection}/items/{item_id}"
