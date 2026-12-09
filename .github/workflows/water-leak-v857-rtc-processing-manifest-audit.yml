@@ -1,0 +1,66 @@
+name: ADI WATER LEAK FINDER - V8.57 RTC Processing Manifest Audit
+on:
+  push:
+    branches:
+      - water-leak-v857-rtc-processing-manifest-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v852-grd-source-provenance-audit.py"
+      - "tests/water-leak-v856-grd-metadata-retry-audit.py"
+      - "tests/water-leak-v857-rtc-processing-manifest-audit.py"
+      - ".github/workflows/water-leak-v857-rtc-processing-manifest-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rtc-processing-manifest-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.57 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v857-rtc-processing-manifest-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild exact RTC pair and preserve exploratory candidates
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v857-v843.log
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v857-v845.log
+      - name: Trace exact upstream GRD products
+        run: |
+          set -o pipefail
+          python tests/water-leak-v852-grd-source-provenance-audit.py 2>&1 | tee v857-v852.log
+      - name: Re-audit source GRD metadata
+        run: |
+          set -o pipefail
+          python tests/water-leak-v856-grd-metadata-retry-audit.py 2>&1 | tee v857-v856.log
+      - name: Inspect exact RTC assets and processing provenance
+        run: |
+          set -o pipefail
+          python tests/water-leak-v857-rtc-processing-manifest-audit.py 2>&1 | tee v857-audit.log
+      - name: Upload V8.57 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v857-rtc-processing-manifest-audit
+          path: |
+            v857-rtc-processing-manifest-audit.json
+            v856-grd-metadata-retry-audit.json
+            v852-grd-source-provenance-audit.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v843-abobo-circular-radiometry-report.json
+            v857-v843.log
+            v857-v845.log
+            v857-v852.log
+            v857-v856.log
+            v857-audit.log
+          if-no-files-found: warn
+          retention-days: 30
