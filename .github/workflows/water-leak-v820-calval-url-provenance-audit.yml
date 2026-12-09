@@ -1,0 +1,45 @@
+name: ADI WATER LEAK FINDER - V8.20 CalVal URL Provenance Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v820-calval-url-provenance-audit
+    paths:
+      - "tests/water-leak-v820-calval-url-provenance-audit.py"
+      - ".github/workflows/water-leak-v820-calval-url-provenance-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calval-url-provenance-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.20 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v820-calval-url-provenance-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Compile read-only audit
+        run: python -m py_compile tests/water-leak-v820-calval-url-provenance-audit.py
+      - name: Inspect CalVal URL syntax and provenance
+        run: |
+          set -o pipefail
+          python tests/water-leak-v820-calval-url-provenance-audit.py 2>&1 | tee v820-calval-url-provenance-audit.log
+      - name: Upload V8.20 audit evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v820-calval-url-provenance-audit-${{ github.run_id }}
+          path: |
+            v820-calval-url-provenance-audit.json
+            v820-calval-url-provenance-audit.log
+          if-no-files-found: warn
+          retention-days: 90
