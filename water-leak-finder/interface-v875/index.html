@@ -135,9 +135,9 @@ const parsed=features.map((f,i)=>{
  if(ids.has(id))throw Error("Identifiant en doublon : "+id);ids.add(id);
  const required=[["vv_delta_db_median",p.vv_delta_db_median],["vh_delta_db_median",p.vh_delta_db_median],["pixel_count",p.pixel_count]];
  for(const [name,val] of required)if(typeof val!=="number"||!Number.isFinite(val))throw Error("Champ numérique obligatoire absent/invalide : "+name+" ("+id+").");
- const opt=p.v873_valid_optical_sample_count??p.v872_valid_calibrated_optical_samples??0;
- const s2=p.v873_valid_sentinel2_sample_count??0,landsat=p.v873_valid_landsat_sample_count??0;
- for(const [name,val] of [["optical",opt],["s2",s2],["landsat",landsat]])if(typeof val!=="number"||!Number.isFinite(val)||val<0)throw Error("Compteur invalide : "+name+" ("+id+").");
+ const opt=p.v873_valid_optical_sample_count??p.v872_valid_calibrated_optical_samples;
+ const s2=p.v873_valid_sentinel2_sample_count,landsat=p.v873_valid_landsat_sample_count;
+ for(const [name,val] of [["optical",opt],["s2",s2],["landsat",landsat]])if(typeof val!=="number"||!Number.isFinite(val)||val<0)throw Error("Compteur absent ou invalide : "+name+" ("+id+"). Import refusé plutôt que de remplacer une donnée manquante par zéro.");
  return {id,lat,lon,vv:p.vv_delta_db_median,vh:p.vh_delta_db_median,pixels:p.pixel_count,optical:opt,s2,landsat,observationCount:0,coordinateStatus:p.coordinate_status||"UNKNOWN",gpsAccuracy:p.gps_accuracy_m??null,fieldRequired:true,leakConfirmed:false,cause:"NOT_ASSESSED",confidence:null};
 });
 candidates=parsed;selected=null;render();const bounds=L.latLngBounds(parsed.map(c=>[c.lat,c.lon]));map.fitBounds(bounds.pad(.15));
