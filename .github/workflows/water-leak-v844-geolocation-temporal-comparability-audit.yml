@@ -1,3 +1,4 @@
+# Isolated exploratory QA only; never publishes to production or modifies ADI commerce.
 name: ADI WATER LEAK FINDER - V8.44 Geolocation and Temporal Comparability Preflight
 on:
   push:
