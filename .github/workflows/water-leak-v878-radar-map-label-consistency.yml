@@ -3,9 +3,9 @@ name: ADI WATER LEAK FINDER - V8.78 Map, Fiches and Evidence Chain
 on:
   push:
     branches:
-      - water-leak-v878-map-fiches-evidence-chain
+      - water-leak-v878-radar-map-label-consistency
     paths:
-      - ".github/workflows/water-leak-v878-map-fiches-evidence-chain.yml"
+      - ".github/workflows/water-leak-v878-radar-map-label-consistency.yml"
       - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
       - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
       - "tests/water-leak-v847-exploratory-map-and-candidate-fiches.py"
@@ -28,7 +28,7 @@ jobs:
       - name: Checkout isolated V8.78 branch
         uses: actions/checkout@v4
         with:
-          ref: water-leak-v878-map-fiches-evidence-chain
+          ref: water-leak-v878-radar-map-label-consistency
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -86,7 +86,6 @@ jobs:
             v868-*.geojson
             v868-*.csv
             v878-*.json
-            v878-*.log
             v878-*.log
           if-no-files-found: error
           retention-days: 30
