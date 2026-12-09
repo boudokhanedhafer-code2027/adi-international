@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.71 Optical Radiometry QA
+on:
+  push:
+    branches: [water-leak-v871-optical-radiometry-qa]
+    paths:
+      - "tests/water-leak-v871-optical-radiometry-qa.py"
+      - ".github/workflows/water-leak-v871-optical-radiometry-qa.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical-radiometry-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Checkout isolated V8.71 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v871-optical-radiometry-qa
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj requests shapely
+      - name: Rebuild isolated V8.43 to V8.70 evidence chain
+        run: |
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+          python tests/water-leak-v863-candidate-geospatial-qa.py
+          python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+          python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+          python tests/water-leak-v866-independent-evidence-confidence-scoring.py || python tests/water-leak-v866-evidence-confidence-scoring.py
+          python tests/water-leak-v867-independent-evidence-readiness.py
+          python tests/water-leak-v868-sentinel1-radar-map-labels.py
+          python tests/water-leak-v869-independent-optical-catalog.py
+          python tests/water-leak-v870-optical-pixel-pointing.py
+      - name: Validate optical calibration and strict pixel masks
+        run: |
+          set -o pipefail
+          python tests/water-leak-v871-optical-radiometry-qa.py 2>&1 | tee v871-optical-radiometry-qa.log
+      - name: Upload V8.71 GIS map, calibration evidence and QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v871-optical-radiometry-qa
+          path: |
+            v871-optical-radiometry-validation.json
+            v871-optical-radiometry-validation.csv
+            v871-anomaly-map-optical-qa.geojson
+            v871-optical-radiometry-qa.json
+            v871-optical-radiometry-qa.log
+          if-no-files-found: warn
+          retention-days: 30
+# Isolated exploratory GIS output only. No merge, deployment or ADI commerce changes.
+# Optical data do not prove buried infrastructure or a leak.
