@@ -47,11 +47,11 @@ def distance(lat,lon):
     a=math.sin(dp/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
     return round(6371.0088*2*math.asin(math.sqrt(a)),3)
 
-def inspect_layer(url):
+def inspect_layer(url, layer_hint=None):
     meta,status,final=get_json(urlq(url,f="pjson"))
     if "error" in meta: raise ValueError(str(meta["error"])[:250])
     name=meta.get("name","unnamed layer"); fields=meta.get("fields",[])
-    if not is_geodetic(name,fields):
+    if not is_geodetic(name + ' ' + (layer_hint or ''),fields):
         return {"layer_name":name,"layer_url":final,"status":"SKIPPED_NOT_IDENTIFIED_AS_GEODETIC","field_names":[f.get("name") for f in fields]}
     params={"where":"1=1","geometry":",".join(map(str,AOI)),"geometryType":"esriGeometryEnvelope","inSR":"4326","spatialRel":"esriSpatialRelIntersects","outFields":"*","returnGeometry":"true","outSR":"4326","f":"json","resultRecordCount":"200","resultOffset":"0"}
     records=[]; errors=[]; query_sr={"wkid":4326}
@@ -98,7 +98,7 @@ def main():
       "screening_envelope_wgs84":{"xmin":AOI[0],"ymin":AOI[1],"xmax":AOI[2],"ymax":AOI[3]},
       "screening_envelope_warning":"Search window only; not a surveyed or cadastral boundary.",
       "sources":[],"service_layers":[]}
-    services=[]
+    services=[]; layer_titles={}
     for sid,url in [
       ("RGCI_ARCGIS_ITEM_METADATA",BASE+"?f=pjson"),
       ("RGCI_ARCGIS_ITEM_DATA",BASE+"/data?f=pjson"),
@@ -109,7 +109,11 @@ def main():
                 obj,status,final=get_json(url); services.extend(find_service_urls(obj))
                 row={"id":sid,"url":final,"http_status":status,"response_keys":sorted(obj.keys()) if isinstance(obj,dict) else []}
                 if sid.endswith("METADATA"): row.update({"title":obj.get("title"),"owner":obj.get("owner"),"type":obj.get("type"),"access":obj.get("access")})
-                else: report["arcgis_item_data"]=obj
+                else:
+                    report["arcgis_item_data"]=obj
+                    for layer in obj.get("operationalLayers",[]):
+                        if layer.get("url"):
+                            layer_titles[layer["url"].rstrip("/")] = layer.get("title","")
             else:
                 req=Request(url,headers={"User-Agent":UA})
                 with urlopen(req,timeout=35) as r:
@@ -121,12 +125,12 @@ def main():
     for service in services:
         try:
             if re.search(r"/(FeatureServer|MapServer)/\d+$",service,re.I):
-                report["service_layers"].append(inspect_layer(service))
+                report["service_layers"].append(inspect_layer(service, layer_titles.get(service)))
             else:
                 info,_,_=get_json(urlq(service,f="pjson"))
                 for layer in info.get("layers",[]):
                     u=service+"/"+str(layer["id"])
-                    try: report["service_layers"].append(inspect_layer(u))
+                    try: report["service_layers"].append(inspect_layer(u, layer_titles.get(u)))
                     except Exception as e: report["service_layers"].append({"layer_url":u,"error":type(e).__name__+": "+str(e)[:200]})
         except Exception as e: report["service_layers"].append({"service_url":service,"error":type(e).__name__+": "+str(e)[:200]})
     recs=[r for layer in report["service_layers"] for r in layer.get("records",[])]
