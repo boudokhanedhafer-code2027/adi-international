@@ -1,0 +1,587 @@
+{
+  "version": "V8.79",
+  "title": "Dossier de vérification terrain — ADI WATER LEAK FINDER",
+  "generated_from": "V8.78 artifact v878-map-fiches-evidence-chain.zip (run 48350466656)",
+  "area": "Abobo — coordonnées provisoires issues du centroïde raster",
+  "status": "FIELD_VERIFICATION_PREPARATION_ONLY",
+  "global_rules": [
+    "Une anomalie radar VV/VH n'est pas une preuve de fuite ni d'ouvrage enterré.",
+    "Ne pas modifier ni déplacer les coordonnées raster d'origine dans ce dossier.",
+    "Ne pas attribuer de cause, gravité, priorité ou pourcentage de confiance sans preuve indépendante.",
+    "La position affichée est un point de repérage provisoire, pas une position GPS certifiée.",
+    "Toute conclusion terrain doit être documentée par une équipe compétente, avec date, méthode, appareil, étalonnage si applicable, résultat et précision géographique."
+  ],
+  "required_field_evidence": [
+    {
+      "key": "surface_context",
+      "label": "Contexte visible de surface",
+      "checks": [
+        "Photographier le contexte et noter l'occupation du sol, végétation, revêtement et travaux visibles.",
+        "Distinguer observation directe et interprétation."
+      ]
+    },
+    {
+      "key": "moisture_and_weather",
+      "label": "Humidité et météo",
+      "checks": [
+        "Consigner humidité mesurée si méthode adaptée et disponible, avec unité et instrument.",
+        "Consulter pluie récente et noter les conditions météorologiques; ne pas assimiler humidité à fuite."
+      ]
+    },
+    {
+      "key": "utility_records",
+      "label": "Plans et historique des réseaux",
+      "checks": [
+        "Comparer avec plans de récolement autorisés et datés.",
+        "Rechercher regards, vannes, caniveaux, fourreaux et interventions antérieures dans les documents fiables."
+      ]
+    },
+    {
+      "key": "instrument_survey",
+      "label": "Contrôle géographique et mesures terrain",
+      "checks": [
+        "Relever la position avec méthode adaptée et précision annoncée.",
+        "Consigner l'appareil, son identifiant et son contrôle/étalonnage si applicable.",
+        "Toute détection instrumentale reste à interpréter selon les limites de l'appareil et le contexte."
+      ]
+    },
+    {
+      "key": "leak_confirmation",
+      "label": "Confirmation éventuelle d'une fuite",
+      "checks": [
+        "Ne conclure à une fuite qu'après vérification indépendante par le service compétent.",
+        "Joindre les observations, mesures et référence du rapport; sinon conserver NOT_CONFIRMED."
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "id": "ADI-SUS-0001",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.4179662819922765,
+        "longitude": -4.008353149561921,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 10,
+        "area_m2_approx": 1000,
+        "vv_delta_db_median": -10.003870725631714,
+        "vh_delta_db_median": -10.418882369995117
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0002",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.418340054872779,
+        "longitude": -4.030699277146226,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 7,
+        "area_m2_approx": 700,
+        "vv_delta_db_median": -9.47544002532959,
+        "vh_delta_db_median": -11.203633099794388
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0003",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.426522601300077,
+        "longitude": -4.020864053250276,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 6,
+        "area_m2_approx": 600,
+        "vv_delta_db_median": -9.085844531655312,
+        "vh_delta_db_median": -13.258527994155884
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0004",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.423410131120789,
+        "longitude": -4.014691326838501,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 6,
+        "area_m2_approx": 600,
+        "vv_delta_db_median": -8.576024532318115,
+        "vh_delta_db_median": -6.921281814575195
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0005",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.405312382826956,
+        "longitude": -4.011774857178094,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 4,
+        "area_m2_approx": 400,
+        "vv_delta_db_median": 14.923926830291748,
+        "vh_delta_db_median": 11.056823015213013
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0006",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.415900290049199,
+        "longitude": -4.008422247839329,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 4,
+        "area_m2_approx": 400,
+        "vv_delta_db_median": -9.130134478211403,
+        "vh_delta_db_median": -7.739624977111816
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0007",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.406324648053361,
+        "longitude": -4.023435008211931,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 4,
+        "area_m2_approx": 400,
+        "vv_delta_db_median": 8.833609580993652,
+        "vh_delta_db_median": 7.325333595275879
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0008",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.412493927086981,
+        "longitude": -4.016286695314402,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 4,
+        "area_m2_approx": 400,
+        "vv_delta_db_median": -8.033231735229492,
+        "vh_delta_db_median": -7.1931281089782715
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0009",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.427499106797691,
+        "longitude": -4.0226725546272855,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 4,
+        "area_m2_approx": 400,
+        "vv_delta_db_median": 7.828481554985046,
+        "vh_delta_db_median": 6.994734168052673
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0010",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.420905780590838,
+        "longitude": -4.01564678830932,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 4,
+        "area_m2_approx": 400,
+        "vv_delta_db_median": 7.734671056270599,
+        "vh_delta_db_median": 7.489022493362427
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    },
+    {
+      "id": "ADI-SUS-0011",
+      "classification": "Anomalie radar Sentinel-1 — à vérifier sur le terrain",
+      "coordinate": {
+        "latitude": 5.41074804256991,
+        "longitude": -4.015979002543981,
+        "crs": "EPSG:4326",
+        "status": "PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",
+        "gps_accuracy_m": null,
+        "surveyed": false
+      },
+      "radar": {
+        "source": "Sentinel-1 SAR VV/VH",
+        "scene_a_id": "S1C_IW_GRDH_1SDV_20261205T060222_20261205T060247_010635_015448_rtc",
+        "scene_a_datetime": "2026-12-05T06:02:35.024920Z",
+        "scene_b_id": "S1C_IW_GRDH_1SDV_20261123T060223_20261123T060248_010460_014E7A_rtc",
+        "scene_b_datetime": "2026-11-23T06:02:35.693472Z",
+        "pixel_count": 3,
+        "area_m2_approx": 300,
+        "vv_delta_db_median": 8.968412280082703,
+        "vh_delta_db_median": 8.888429164886475
+      },
+      "cause_hypotheses": {
+        "soil_moisture": "NOT_ASSESSED",
+        "metal_or_valve": "NOT_ASSESSED",
+        "embedded_drainage_channel": "NOT_ASSESSED",
+        "pipe_sleeve_or_duct": "NOT_ASSESSED",
+        "inspection_chamber_or_hatch": "NOT_ASSESSED",
+        "buried_intervention_or_trench": "NOT_ASSESSED",
+        "water_leak": "NOT_CONFIRMED"
+      },
+      "field_record": {
+        "status": "PENDING_FIELD_TEAM",
+        "inspection_id": null,
+        "team_id": null,
+        "inspection_datetime": null,
+        "method_or_instrument": null,
+        "calibration_reference": null,
+        "observations": null,
+        "measured_results": null,
+        "georeferenced_position": null,
+        "position_accuracy_m": null,
+        "photo_or_document_refs": []
+      },
+      "gps_certified": false,
+      "leak_confirmed": false,
+      "numeric_confidence_percent": null
+    }
+  ]
+}
