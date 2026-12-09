@@ -1,0 +1,38 @@
+name: ADI WATER LEAK FINDER - V8.37 Exploratory Anomaly Candidate Engine
+on:
+  push:
+    branches:
+      - water-leak-v837-exploratory-anomaly-candidate-engine
+    paths:
+      - "tests/v837_exploratory_anomaly_engine.py"
+      - "tests/test_v837_exploratory_anomaly_engine.py"
+      - ".github/workflows/water-leak-v837-exploratory-anomaly-candidate-engine.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exploratory-anomaly-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated V8.37 branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check numpy scipy rasterio affine
+      - name: Run deterministic synthetic test (not Abobo data)
+        run: |
+          set -o pipefail
+          python tests/test_v837_exploratory_anomaly_engine.py 2>&1 | tee v837-engine-test.log
+      - name: Upload V8.37 test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v837-exploratory-anomaly-engine-evidence
+          path: v837-engine-test.log
+          if-no-files-found: warn
+          retention-days: 30
