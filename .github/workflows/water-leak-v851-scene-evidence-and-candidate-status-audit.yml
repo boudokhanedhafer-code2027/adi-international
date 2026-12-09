@@ -1,0 +1,62 @@
+name: ADI WATER LEAK FINDER - V8.51 Scene Evidence and Candidate Status Audit
+on:
+  push:
+    branches:
+      - water-leak-v851-scene-evidence-and-candidate-status-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v849-sentinel1-scene-calibration-audit.py"
+      - "tests/water-leak-v851-scene-evidence-and-candidate-status-audit.py"
+      - ".github/workflows/water-leak-v851-scene-evidence-and-candidate-status-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scene-evidence-and-candidate-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout isolated V8.51 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v851-scene-evidence-and-candidate-status-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild real Sentinel-1 circular source
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v851-v843-rebuild.log
+      - name: Re-audit exact scene provenance
+        run: |
+          set -o pipefail
+          python tests/water-leak-v849-sentinel1-scene-calibration-audit.py 2>&1 | tee v851-v849-rebuild.log
+      - name: Rebuild exploratory change candidates
+        run: |
+          set -o pipefail
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v851-v845-rebuild.log
+      - name: Audit per-scene evidence and candidate disposition
+        run: |
+          set -o pipefail
+          python tests/water-leak-v851-scene-evidence-and-candidate-status-audit.py 2>&1 | tee v851-audit.log
+      - name: Upload V8.51 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v851-scene-evidence-and-candidate-status
+          path: |
+            v851-scene-evidence-and-candidate-status-audit.json
+            v849-sentinel1-scene-calibration-audit.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v843-abobo-circular-radiometry-report.json
+            v851-v843-rebuild.log
+            v851-v849-rebuild.log
+            v851-v845-rebuild.log
+            v851-audit.log
+          if-no-files-found: warn
+          retention-days: 30
