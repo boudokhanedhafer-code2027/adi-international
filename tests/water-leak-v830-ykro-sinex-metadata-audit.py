@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V8.30 read-only audit of YKRO00CIV IGS site log and official SINEX solutions."""
+"""V8.30.1 read-only audit of YKRO00CIV IGS site log and official SINEX solutions."""
 import datetime as dt, gzip, json, math, re, sys
 from pathlib import Path
 from urllib.request import Request, urlopen
