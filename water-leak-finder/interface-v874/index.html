@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#092b49">
+<title>ADI WATER LEAK FINDER — Carte terrain V8.74</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+:root{--navy:#092b49;--blue:#1268ad;--cyan:#0b8994;--bg:#f1f5f8;--ink:#182c3d;--muted:#607386;--line:#dce5ec;--white:#fff;--amber:#9b6200;--red:#a33d32;--green:#18734d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+header{background:linear-gradient(120deg,#071f36,#105787);color:white;padding:17px max(15px,calc((100% - 1440px)/2))}
+h1{font-size:clamp(19px,3vw,27px);margin:0}.sub{color:#d8e8f5;margin:5px 0 0;font-size:12px}
+main{max-width:1440px;margin:auto;padding:14px}.warning{background:#fff5d9;border:1px solid #efd58a;border-radius:10px;padding:11px 13px;line-height:1.45;margin-bottom:12px;font-size:12px}
+.toolbar,.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+button,.filebtn{border:0;border-radius:8px;padding:10px 13px;background:var(--blue);color:white;font-weight:650;cursor:pointer;font-size:12px}
+button.alt,.filebtn.alt{background:#e5eef5;color:#174b70}button:focus,input:focus,select:focus{outline:2px solid #65aee7;outline-offset:1px}
+input,select{border:1px solid #cbd7e1;border-radius:8px;padding:10px;background:white;color:var(--ink);font:inherit;min-width:130px}
+input[type=file]{display:none}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:12px 0}
+.stat,.panel{background:white;border:1px solid var(--line);border-radius:11px;padding:13px}.stat small{display:block;color:var(--muted);font-weight:650}.stat strong{display:block;font-size:24px;color:var(--navy);margin-top:4px}
+.workspace{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:12px;align-items:start}
+#map{height:570px;border-radius:9px;background:#e5edf2;z-index:1}.mapcaption{font-size:11px;color:var(--muted);padding-top:8px;line-height:1.4}
+.panel h2{font-size:16px;margin:0 0 10px}.list{max-height:365px;overflow:auto;display:grid;gap:7px}
+.candidate{border:1px solid var(--line);border-radius:9px;padding:10px;cursor:pointer;background:#fff;text-align:left;color:var(--ink);width:100%}
+.candidate.selected{border:2px solid var(--blue);background:#f1f8fd}.candidate strong{display:block;font-size:13px}.candidate small{display:block;color:var(--muted);margin-top:4px;line-height:1.4}
+.tag{display:inline-block;border-radius:20px;padding:3px 7px;background:#fff0d0;color:#765000;font-size:10px;font-weight:700;margin-top:5px}
+.detail{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}.detail h3{margin:0 0 8px;font-size:15px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:7px}.kv div{background:#f5f8fa;padding:8px;border-radius:7px;min-width:0}.kv small{display:block;color:var(--muted);font-size:10px}.kv b{font-size:12px;overflow-wrap:anywhere}
+.note{font-size:11px;color:var(--muted);line-height:1.45;margin-top:10px}.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:8px 0}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.footer{font-size:11px;color:var(--muted);text-align:center;padding:20px}
+@media(max-width:850px){.workspace{grid-template-columns:1fr}#map{height:420px}.stats{grid-template-columns:repeat(2,1fr)}.list{max-height:260px}}
+@media(max-width:390px){main{padding:9px}.stat strong{font-size:20px}.kv{grid-template-columns:1fr 1fr}.filters input{width:100%}}
+</style>
+</head>
+<body>
+<header><h1>ADI WATER LEAK FINDER <span style="color:#f4d36f">V8.74</span></h1><p class="sub">Carte des anomalies radar et contexte optique — interface de préparation terrain</p></header>
+<main>
+<div class="warning"><b>Limite scientifique :</b> les 11 positions affichées sont des centroïdes provisoires dérivés des rasters, pas des coordonnées GPS levées sur le terrain. Sentinel‑1 VV/VH indique un changement de rétrodiffusion de surface, pas une fuite, une vanne ou une conduite enterrée. Les hypothèses de cause et les pourcentages de confiance restent non évalués. Vérification terrain indispensable.</div>
+<div class="toolbar">
+<label class="filebtn" for="geoFile">Importer GeoJSON V8.73</label><input id="geoFile" type="file" accept=".geojson,.json,application/geo+json,application/json">
+<label class="filebtn alt" for="jsonFile">Importer JSON V8.73</label><input id="jsonFile" type="file" accept=".json,application/json">
+<button class="alt" id="exportCsv">Exporter la liste CSV</button><button class="alt" id="reset">Réinitialiser les 11 candidats</button><span id="status" class="note">Jeu V8.73 intégré — 11 candidats.</span>
+</div>
+<div class="stats">
+<div class="stat"><small>Anomalies radar candidates</small><strong id="nCandidates">11</strong></div>
+<div class="stat"><small>Échantillons optiques valides</small><strong>19 / 66</strong></div>
+<div class="stat"><small>Sentinel‑2 / Landsat valides</small><strong>13 / 6</strong></div>
+<div class="stat"><small>GPS certifiés</small><strong>0</strong></div>
+</div>
+<div class="filters">
+<input id="search" type="search" placeholder="Rechercher ID candidat…">
+<select id="optical"><option value="all">Tous les niveaux optiques</option><option value="1">Au moins 1 échantillon valide</option><option value="2">Au moins 2 échantillons valides</option><option value="3">Au moins 3 échantillons valides</option></select>
+<select id="radar"><option value="all">Toutes variations VV</option><option value="negative">VV en baisse</option><option value="positive">VV en hausse</option></select>
+</div>
+<div class="workspace">
+<section class="panel"><h2>Carte des points candidats</h2><div id="map" role="application" aria-label="Carte des anomalies radar candidates"></div>
+<div class="legend"><span><i class="dot" style="background:#c54b3f"></i>VV en baisse</span><span><i class="dot" style="background:#1678b9"></i>VV en hausse</span><span>Marqueur = centroïde raster provisoire</span></div>
+<div class="mapcaption">Fond cartographique OpenStreetMap. La disponibilité du fond de carte nécessite une connexion internet. Les marqueurs correspondent aux 11 géométries du fichier V8.73.</div></section>
+<aside class="panel"><h2>Liste des anomalies</h2><div id="candidateList" class="list"></div><div id="detail" class="detail"><p class="note">Sélectionnez un point sur la carte ou dans la liste pour afficher sa fiche.</p></div></aside>
+</div>
+<div class="footer">Prototype V8.74 — interface isolée. Aucune publication en production. Aucune modification du site ADI INTERNATIONAL commercial.</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+const SEED=[
+["ADI-SUS-0001",5.4179663,-4.0083531,-10.0039,-10.4189,10,1,1,0],
+["ADI-SUS-0002",5.4183401,-4.0306993,-9.4800,-11.2000,7,1,1,0],
+["ADI-SUS-0003",5.4265226,-4.0208641,-9.0900,-13.2600,6,1,1,0],
+["ADI-SUS-0004",5.4234101,-4.0146913,-8.5800,-6.9200,6,2,1,1],
+["ADI-SUS-0005",5.4053124,-4.0117749,14.9200,11.0600,4,3,1,2],
+["ADI-SUS-0006",5.4159003,-4.0084222,-9.1300,-7.7400,4,1,1,0],
+["ADI-SUS-0007",5.4063246,-4.0234350,8.8300,7.3300,4,1,1,0],
+["ADI-SUS-0008",5.4124939,-4.0162867,-8.0300,-7.1900,4,3,2,1],
+["ADI-SUS-0009",5.4274991,-4.0226726,7.8300,6.9900,4,1,1,0],
+["ADI-SUS-0010",5.4209058,-4.0156468,7.7300,7.4900,4,2,1,1],
+["ADI-SUS-0011",5.4107480,-4.0159790,8.9700,8.8900,3,3,2,1]
+];
+const original=SEED.map(a=>({id:a[0],lat:a[1],lon:a[2],vv:a[3],vh:a[4],pixels:a[5],optical:a[6],s2:a[7],landsat:a[8],coordinateStatus:"PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED",gpsAccuracy:null,fieldRequired:true,leakConfirmed:false,cause:"NOT_ASSESSED",confidence:null}));
+let candidates=original.map(x=>({...x})), selected=null, markers={};
+const map=L.map("map").setView([5.416,-4.020],13);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+function color(c){return c.vv<0?"#c54b3f":"#1678b9"}
+function markerFor(c){const m=L.circleMarker([c.lat,c.lon],{radius:8,color:"#fff",weight:2,fillColor:color(c),fillOpacity:.95}).addTo(map);m.bindTooltip(c.id);m.on("click",()=>select(c.id));markers[c.id]=m}
+function fmt(v){return Number(v).toFixed(4)}
+function render(){
+const term=document.getElementById("search").value.toLowerCase(), min=Number(document.getElementById("optical").value), dir=document.getElementById("radar").value;
+const visible=candidates.filter(c=>c.id.toLowerCase().includes(term)&&(min===0||c.optical>=min)&&(dir==="all"||(dir==="negative"?c.vv<0:c.vv>=0)));
+document.getElementById("nCandidates").textContent=candidates.length;
+document.getElementById("candidateList").innerHTML=visible.map(c=>'<button class="candidate '+(selected===c.id?'selected':'')+'" data-id="'+c.id+'"><strong>'+c.id+'</strong><small>VV '+c.vv.toFixed(2)+' dB · VH '+c.vh.toFixed(2)+' dB<br>'+c.optical+' échantillon(s) optique(s) valide(s)</small><span class="tag">Position provisoire · terrain requis</span></button>').join("")||'<p class="note">Aucun candidat ne correspond aux filtres.</p>';
+document.querySelectorAll(".candidate").forEach(b=>b.addEventListener("click",()=>select(b.dataset.id)));
+Object.values(markers).forEach(m=>map.removeLayer(m));markers={};visible.forEach(markerFor);
+if(selected&&!visible.some(c=>c.id===selected))selected=null;
+if(selected)showDetail(candidates.find(c=>c.id===selected));
+}
+function select(id){selected=id;const c=candidates.find(x=>x.id===id);if(!c)return;map.setView([c.lat,c.lon],16);render();showDetail(c)}
+function showDetail(c){
+document.getElementById("detail").innerHTML='<h3>'+c.id+'</h3><div class="kv">'+
+'<div><small>Latitude provisoire</small><b>'+fmt(c.lat)+'</b></div><div><small>Longitude provisoire</small><b>'+fmt(c.lon)+'</b></div>'+
+'<div><small>Variation radar VV</small><b>'+c.vv.toFixed(2)+' dB</b></div><div><small>Variation radar VH</small><b>'+c.vh.toFixed(2)+' dB</b></div>'+
+'<div><small>Pixels du cluster</small><b>'+c.pixels+'</b></div><div><small>Échantillons optiques valides</small><b>'+c.optical+' (S2 '+c.s2+' / Landsat '+c.landsat+')</b></div>'+
+'<div><small>Précision GPS</small><b>Non certifiée</b></div><div><small>Confiance de fuite</small><b>Non calculable</b></div></div>'+
+'<p class="note"><b>Observation :</b> changement de rétrodiffusion Sentinel‑1 VV/VH entre deux dates. Ce signal ne détermine pas sa cause.</p>'+
+'<p class="note"><b>Causes possibles :</b> humidité, objet métallique/vanne, regard ou trappe, caniveau couvert, fourreau ou ancienne tranchée — toutes non évaluées faute de preuve indépendante.</p>'+
+'<p class="note"><b>État :</b> à examiner. Position raster provisoire. Fiche à vérifier avec plans de réseau et équipe terrain. Aucune fuite confirmée.</p>';
+}
+function loadGeoJSON(data){
+if(!data||!Array.isArray(data.features))throw Error("Fichier GeoJSON sans tableau features.");
+const parsed=data.features.filter(f=>f.geometry?.type==="Point"&&Array.isArray(f.geometry.coordinates)).map(f=>{const p=f.properties||{},[lon,lat]=f.geometry.coordinates;return {id:p.id||p.candidate_id,lat,lon,vv:Number(p.vv_delta_db_median??0),vh:Number(p.vh_delta_db_median??0),pixels:Number(p.pixel_count??0),optical:Number(p.v873_valid_optical_sample_count??p.v872_valid_calibrated_optical_samples??0),s2:Number(p.v873_valid_sentinel2_sample_count??0),landsat:Number(p.v873_valid_landsat_sample_count??0),coordinateStatus:p.coordinate_status||"UNKNOWN",gpsAccuracy:p.gps_accuracy_m??null,fieldRequired:true,leakConfirmed:false,cause:"NOT_ASSESSED",confidence:null}});
+if(!parsed.length)throw Error("Aucun point candidat exploitable.");
+candidates=parsed;selected=null;render();const bounds=L.latLngBounds(parsed.map(c=>[c.lat,c.lon]));map.fitBounds(bounds.pad(.15));document.getElementById("status").textContent=parsed.length+" points importés depuis le GeoJSON.";
+}
+function loadJSON(data){if(data.features){loadGeoJSON(data);return}if(Array.isArray(data.records)){const by={};data.records.forEach(r=>{const id=r.candidate_id;(by[id]??=[]).push(r)});document.getElementById("status").textContent="JSON d'observations chargé ("+data.records.length+" lignes). Importez aussi le GeoJSON pour remplacer les coordonnées.";return}throw Error("Format JSON non reconnu. Utilisez le GeoJSON de la carte.");}
+function readFile(file,kind){const reader=new FileReader();reader.onload=()=>{try{const d=JSON.parse(reader.result);kind==="geo"?loadGeoJSON(d):loadJSON(d)}catch(e){alert("Import impossible : "+e.message)}};reader.readAsText(file)}
+document.getElementById("geoFile").addEventListener("change",e=>e.target.files[0]&&readFile(e.target.files[0],"geo"));
+document.getElementById("jsonFile").addEventListener("change",e=>e.target.files[0]&&readFile(e.target.files[0],"json"));
+["search","optical","radar"].forEach(id=>document.getElementById(id).addEventListener("input",render));
+document.getElementById("reset").addEventListener("click",()=>{candidates=original.map(c=>({...c}));selected=null;document.getElementById("status").textContent="Jeu V8.73 intégré restauré.";render();map.setView([5.416,-4.020],13)});
+document.getElementById("exportCsv").addEventListener("click",()=>{const rows=[["id","latitude_provisoire","longitude_provisoire","vv_delta_db","vh_delta_db","pixels","echantillons_optiques_valides","gps_certifie","fuite_confirmee","cause","confiance"]];candidates.forEach(c=>rows.push([c.id,c.lat,c.lon,c.vv,c.vh,c.pixels,c.optical,"non","non","non_evaluee","non_calculable"]));const csv=rows.map(r=>r.join(";")).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="adi-water-leak-v874-candidats.csv";a.click();URL.revokeObjectURL(a.href)});
+render();
+</script>
+</body></html>
