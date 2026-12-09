@@ -2,10 +2,9 @@
 """V8.45 exploratory Sentinel-1 change screening on real Abobo raster.
 Coordinates are provisional raster-derived anomaly locations, never leak diagnoses.
 """
-import csv, json, math
+import csv, json
 from datetime import datetime, timezone
 from pathlib import Path
-
 import numpy as np
 import rasterio
 from rasterio.transform import xy
@@ -13,7 +12,7 @@ from scipy import ndimage
 from pyproj import Transformer
 
 INPUT = "v843-abobo-sentinel1-circular-stack.tif"
-SOURCE_REPORT = "v844-geolocation-temporal-comparability-report.json"
+SOURCE_REPORT = "v843-abobo-circular-radiometry-report.json"
 OUT_TIF = "v845-abobo-exploratory-change.tif"
 OUT_GEOJSON = "v845-abobo-exploratory-anomalies.geojson"
 OUT_CSV = "v845-abobo-exploratory-anomalies.csv"
@@ -34,14 +33,13 @@ def robust_stats(a, mask):
             "p01":float(np.percentile(v,1)),"p99":float(np.percentile(v,99))}
 
 def main():
-    qa = json.loads(Path(SOURCE_REPORT).read_text(encoding="utf-8"))
     with rasterio.open(INPUT) as ds:
         if ds.count != 8 or ds.crs is None or ds.crs.to_string() != "EPSG:32630":
             raise RuntimeError("Unexpected source raster structure")
         names = {ds.descriptions[i]:i+1 for i in range(ds.count)}
         required = ["VV_A_dB","VV_B_dB","VH_A_dB","VH_B_dB"]
         if any(n not in names for n in required):
-            raise RuntimeError("Required dB bands are missing")
+            raise RuntimeError(f"Required dB bands missing; found descriptions: {ds.descriptions}")
         vv_a = ds.read(names["VV_A_dB"],masked=True).filled(np.nan).astype("float64")
         vv_b = ds.read(names["VV_B_dB"],masked=True).filled(np.nan).astype("float64")
         vh_a = ds.read(names["VH_A_dB"],masked=True).filled(np.nan).astype("float64")
@@ -59,11 +57,10 @@ def main():
         svh = robust_stats(dvh,valid)
         zvv = (dvv-svv["median"])/svv["robust_sigma"]
         zvh = (dvh-svh["median"])/svh["robust_sigma"]
-        # Conservative two-polarization agreement; same direction in both channels.
         mask = valid&(np.abs(zvv)>=THRESHOLD)&(np.abs(zvh)>=THRESHOLD)&(np.sign(zvv)==np.sign(zvh))
-        structure = np.ones((3,3),dtype=np.uint8)
-        labels,nlabels = ndimage.label(mask,structure=structure)
+        labels,nlabels = ndimage.label(mask,structure=np.ones((3,3),dtype=np.uint8))
         components=[]
+        to_wgs = Transformer.from_crs(ds.crs,"EPSG:4326",always_xy=True)
         for label_id in range(1,nlabels+1):
             rr,cc = np.where(labels==label_id)
             if len(rr)<MIN_CLUSTER_PIXELS:
@@ -72,7 +69,7 @@ def main():
             row_c = float(np.average(rr,weights=weights))
             col_c = float(np.average(cc,weights=weights))
             x,y = xy(ds.transform,row_c,col_c,offset="center")
-            lon,lat = Transformer.from_crs(ds.crs,"EPSG:4326",always_xy=True).transform(x,y)
+            lon,lat = to_wgs.transform(x,y)
             components.append({
                 "pixel_count":int(len(rr)),"area_m2_approx":float(len(rr)*abs(ds.transform.a*ds.transform.e)),
                 "centroid_row":row_c,"centroid_col":col_c,"easting_m":float(x),"northing_m":float(y),
@@ -87,16 +84,14 @@ def main():
         features=[]
         csv_rows=[]
         for i,c in enumerate(components,1):
-            c["id"]=f"ADI-SUS-{i:04d}"
-            c["status"]="EXPLORATORY_SAR_CHANGE_CANDIDATE"
-            c["coordinate_status"]="PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED"
-            c["gps_accuracy_m"]=None
-            c["leak_confirmed"]=False
-            c["field_verification_required"]=True
+            c.update({"id":f"ADI-SUS-{i:04d}","status":"EXPLORATORY_SAR_CHANGE_CANDIDATE",
+                "coordinate_status":"PROVISIONAL_RASTER_DERIVED_NOT_SURVEYED","gps_accuracy_m":None,
+                "leak_confirmed":False,"field_verification_required":True})
             features.append({"type":"Feature","geometry":{"type":"Point","coordinates":[c["longitude"],c["latitude"]]},
                 "properties":{k:v for k,v in c.items() if k not in ("longitude","latitude")}})
             csv_rows.append(c)
-        candidate_mask = np.isin(labels,[i for i in range(1,nlabels+1) if np.count_nonzero(labels==i)>=MIN_CLUSTER_PIXELS]).astype("uint8")
+        candidate_labels=[i for i in range(1,nlabels+1) if np.count_nonzero(labels==i)>=MIN_CLUSTER_PIXELS]
+        candidate_mask=np.isin(labels,candidate_labels).astype("uint8")
         profile=ds.profile.copy()
         profile.update(driver="GTiff",count=3,dtype="float32",nodata=-9999.0,compress="deflate")
         with rasterio.open(OUT_TIF,"w",**profile) as out:
@@ -111,8 +106,7 @@ def main():
     with open(OUT_CSV,"w",newline="",encoding="utf-8") as f:
         fields=list(csv_rows[0].keys()) if csv_rows else ["id","status","pixel_count","latitude","longitude","gps_accuracy_m","leak_confirmed"]
         w=csv.DictWriter(f,fieldnames=fields);w.writeheader();w.writerows(csv_rows)
-    report={
-      "version":"V8.45","generated_at_utc":datetime.now(timezone.utc).isoformat(),
+    report={"version":"V8.45","generated_at_utc":datetime.now(timezone.utc).isoformat(),
       "source_raster":INPUT,"source_qa_report":SOURCE_REPORT,
       "method":{"threshold_abs_robust_z":THRESHOLD,"polarization_agreement":"VV and VH both exceed threshold with same sign",
         "connected_component_connectivity":8,"minimum_cluster_pixels":MIN_CLUSTER_PIXELS,
