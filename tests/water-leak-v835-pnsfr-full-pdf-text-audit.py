@@ -78,3 +78,5 @@ if __name__=="__main__":
     except Exception as e:
         print(f"V8.35 AUDIT ERROR: {type(e).__name__}: {e}",file=sys.stderr)
         raise
+
+# Trigger V8.35 after workflow registration; audit logic unchanged.
