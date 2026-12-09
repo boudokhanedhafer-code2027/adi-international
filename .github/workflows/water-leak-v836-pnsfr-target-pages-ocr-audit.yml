@@ -43,3 +43,5 @@ jobs:
             v836-pnsfr-source.pdf
           if-no-files-found: warn
           retention-days: 30
+
+# V8.36 rerun after syntax correction; isolated evidence audit only.
