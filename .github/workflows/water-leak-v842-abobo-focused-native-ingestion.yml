@@ -1,0 +1,40 @@
+name: ADI WATER LEAK FINDER - V8.42 Abobo Focused Native Ingestion
+on:
+  push:
+    branches:
+      - water-leak-v842-abobo-focused-native-ingestion
+    paths:
+      - "tests/water-leak-v842-abobo-focused-native-ingestion.py"
+      - ".github/workflows/water-leak-v842-abobo-focused-native-ingestion.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abobo-focused-ingestion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated V8.42 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v842-abobo-focused-native-ingestion
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install raster processing dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy pyproj
+      - name: Acquire and crop real Sentinel-1 RTC data for Abobo
+        run: |
+          set -o pipefail
+          python tests/water-leak-v842-abobo-focused-native-ingestion.py 2>&1 | tee v842-abobo-ingestion.log
+      - name: Upload QGIS-ready data and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v842-abobo-focused-ingestion
+          path: |
+            v842-abobo-sentinel1-native-stack.tif
+            v842-abobo-ingestion-report.json
+            v842-abobo-ingestion.log
+          if-no-files-found: warn
+          retention-days: 30
