@@ -1,0 +1,66 @@
+name: ADI WATER LEAK FINDER - V8.64 Temporal Radiometric Comparability Audit
+on:
+  push:
+    branches:
+      - water-leak-v864-temporal-radiometric-comparability-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v863-candidate-geospatial-qa.py"
+      - "tests/water-leak-v864-temporal-radiometric-comparability-audit.py"
+      - ".github/workflows/water-leak-v864-temporal-radiometric-comparability-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  temporal-radiometric-comparability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.64 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v864-temporal-radiometric-comparability-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild V8.43 real Abobo paired raster
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v864-v843.log
+      - name: Rebuild V8.45 exploratory candidates without changing detection rules
+        run: |
+          set -o pipefail
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v864-v845.log
+      - name: Re-run V8.63 candidate geospatial QA
+        run: |
+          set -o pipefail
+          python tests/water-leak-v863-candidate-geospatial-qa.py 2>&1 | tee v864-v863.log
+      - name: Audit temporal, radiometric and geometric comparability
+        run: |
+          set -o pipefail
+          python tests/water-leak-v864-temporal-radiometric-comparability-audit.py 2>&1 | tee v864-comparability.log
+      - name: Upload V8.64 audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v864-temporal-radiometric-comparability-audit
+          path: |
+            v864-temporal-radiometric-comparability-audit.json
+            v863-candidate-geospatial-qa.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v845-abobo-exploratory-change.tif
+            v843-abobo-circular-radiometry-report.json
+            v864-v843.log
+            v864-v845.log
+            v864-v863.log
+            v864-comparability.log
+          if-no-files-found: warn
+          retention-days: 30
+
+# Isolated audit only. No candidate edits, no merge, no production deployment, no ADI commerce changes.
