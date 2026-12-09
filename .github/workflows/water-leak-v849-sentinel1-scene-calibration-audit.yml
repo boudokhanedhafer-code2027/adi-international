@@ -1,0 +1,46 @@
+name: ADI WATER LEAK FINDER - V8.49 Sentinel-1 Scene Calibration Provenance Audit
+on:
+  push:
+    branches:
+      - water-leak-v849-sentinel1-scene-calibration-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v849-sentinel1-scene-calibration-audit.py"
+      - ".github/workflows/water-leak-v849-sentinel1-scene-calibration-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scene-calibration-provenance-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated V8.49 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v849-sentinel1-scene-calibration-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild exact V8.43 source stack and acquisition report
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v849-source-rebuild.log
+      - name: Audit scene-specific RTC calibration provenance for both acquisitions
+        run: |
+          set -o pipefail
+          python tests/water-leak-v849-sentinel1-scene-calibration-audit.py 2>&1 | tee v849-calibration-audit.log
+      - name: Upload V8.49 calibration provenance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v849-sentinel1-scene-calibration-audit
+          path: |
+            v849-sentinel1-scene-calibration-audit.json
+            v843-abobo-circular-radiometry-report.json
+            v849-source-rebuild.log
+            v849-calibration-audit.log
+          if-no-files-found: warn
+          retention-days: 30
