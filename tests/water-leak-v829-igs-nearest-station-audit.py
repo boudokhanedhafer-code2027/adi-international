@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V8.29: read-only nearest IGS station inventory audit for Abobo."""
+"""V8.29.1: read-only nearest IGS station inventory audit for Abobo."""
 import json, math, sys
 from datetime import datetime, timezone
 from pathlib import Path
