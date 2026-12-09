@@ -89,3 +89,5 @@ jobs:
             v878-*.log
           if-no-files-found: error
           retention-days: 30
+
+# V8.78 isolated CI trigger for the corrected Leaflet marker template.
