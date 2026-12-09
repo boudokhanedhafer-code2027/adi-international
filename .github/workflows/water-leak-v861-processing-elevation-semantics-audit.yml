@@ -1,0 +1,91 @@
+name: ADI WATER LEAK FINDER - V8.61 ProcessingElevation Semantics Audit
+on:
+  push:
+    branches:
+      - water-leak-v861-processing-elevation-semantics-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v852-grd-source-provenance-audit.py"
+      - "tests/water-leak-v856-grd-metadata-retry-audit.py"
+      - "tests/water-leak-v858-derived-from-lineage-audit.py"
+      - "tests/water-leak-v859-rtc-authoritative-metadata-discovery.py"
+      - "tests/water-leak-v860-rtc-cog-tag-provenance-audit.py"
+      - "tests/water-leak-v861-processing-elevation-semantics-audit.py"
+      - ".github/workflows/water-leak-v861-processing-elevation-semantics-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  v861-processing-elevation-semantics-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.61 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v861-processing-elevation-semantics-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild V8.43 acquisition pair and circular AOI
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v861-v843.log
+      - name: Rebuild V8.45 exploratory anomaly candidates
+        run: |
+          set -o pipefail
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v861-v845.log
+      - name: Rebuild V8.52 GRD source provenance
+        run: |
+          set -o pipefail
+          python tests/water-leak-v852-grd-source-provenance-audit.py 2>&1 | tee v861-v852.log
+      - name: Rebuild V8.56 GRD metadata retry audit
+        run: |
+          set -o pipefail
+          python tests/water-leak-v856-grd-metadata-retry-audit.py 2>&1 | tee v861-v856.log
+      - name: Rebuild V8.58 exact RTC to GRD lineage
+        run: |
+          set -o pipefail
+          python tests/water-leak-v858-derived-from-lineage-audit.py 2>&1 | tee v861-v858.log
+      - name: Rebuild V8.59 authoritative RTC metadata discovery
+        run: |
+          set -o pipefail
+          python tests/water-leak-v859-rtc-authoritative-metadata-discovery.py 2>&1 | tee v861-v859.log
+      - name: Rebuild V8.60 RTC COG tag inventory
+        run: |
+          set -o pipefail
+          python tests/water-leak-v860-rtc-cog-tag-provenance-audit.py 2>&1 | tee v861-v860.log
+      - name: Parse ProcessingElevation and correct DEM provenance classification
+        run: |
+          set -o pipefail
+          python tests/water-leak-v861-processing-elevation-semantics-audit.py 2>&1 | tee v861-audit.log
+      - name: Upload V8.61 audit and preserve upstream evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v861-processing-elevation-semantics-audit
+          path: |
+            v861-processing-elevation-semantics-audit.json
+            v860-rtc-cog-tag-provenance-audit.json
+            v859-rtc-authoritative-metadata-discovery.json
+            v858-derived-from-lineage-audit.json
+            v856-grd-metadata-retry-audit.json
+            v852-grd-source-provenance-audit.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v843-abobo-circular-radiometry-report.json
+            v861-v843.log
+            v861-v845.log
+            v861-v852.log
+            v861-v856.log
+            v861-v858.log
+            v861-v859.log
+            v861-v860.log
+            v861-audit.log
+          if-no-files-found: warn
+          retention-days: 30
