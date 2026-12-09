@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """V8.32 read-only RGCI point metadata, geometry and datum audit."""
+# Audit revision: explicit geometry/attribute consistency and point-level evidence inventory.
 import json, math
 from datetime import datetime, timezone
 from pathlib import Path
