@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.32 RGCI Point Metadata and Datum Audit
+run-name: V8.32 read-only RGCI point metadata and datum audit
+on:
+  push:
+    branches:
+      - water-leak-v832-rgci-point-metadata-and-datum-audit
+    paths:
+      - "tests/water-leak-v832-rgci-point-metadata-and-datum-audit.py"
+      - ".github/workflows/water-leak-v832-rgci-point-metadata-and-datum-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rgci-point-metadata-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v832-rgci-point-metadata-and-datum-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v832-rgci-point-metadata-and-datum-audit.py
+      - name: Audit RGCI attributes, geometry and datum evidence
+        run: |
+          set -o pipefail
+          python tests/water-leak-v832-rgci-point-metadata-and-datum-audit.py 2>&1 | tee v832-rgci-point-metadata-and-datum-audit.log
+      - name: Upload V8.32 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v832-rgci-point-metadata-and-datum-audit-${{ github.run_id }}
+          path: |
+            v832-rgci-point-metadata-and-datum-audit.json
+            v832-rgci-point-metadata-and-datum-audit.log
+          if-no-files-found: warn
+          retention-days: 90
