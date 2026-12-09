@@ -1,0 +1,47 @@
+name: ADI WATER LEAK FINDER - V8.44 Geolocation and Temporal Comparability Preflight
+on:
+  push:
+    branches:
+      - water-leak-v844-geolocation-temporal-comparability-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v844-geolocation-temporal-comparability-audit.py"
+      - ".github/workflows/water-leak-v844-geolocation-temporal-comparability-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  geolocation-temporal-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout isolated V8.44 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v844-geolocation-temporal-comparability-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install raster dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy pyproj
+      - name: Rebuild V8.43 real-data circular stack
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v844-v843-ingestion.log
+      - name: Run geolocation and temporal comparability preflight
+        run: |
+          set -o pipefail
+          python tests/water-leak-v844-geolocation-temporal-comparability-audit.py 2>&1 | tee v844-preflight.log
+      - name: Upload V8.44 QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v844-geolocation-temporal-preflight
+          path: |
+            v843-abobo-sentinel1-circular-stack.tif
+            v843-abobo-circular-radiometry-report.json
+            v844-geolocation-temporal-comparability-report.json
+            v844-v843-ingestion.log
+            v844-preflight.log
+          if-no-files-found: warn
+          retention-days: 30
