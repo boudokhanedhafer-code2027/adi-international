@@ -1,0 +1,70 @@
+name: ADI WATER LEAK FINDER - V8.59 RTC Authoritative Metadata Discovery
+on:
+  push:
+    branches:
+      - water-leak-v859-rtc-authoritative-metadata-discovery
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v852-grd-source-provenance-audit.py"
+      - "tests/water-leak-v856-grd-metadata-retry-audit.py"
+      - "tests/water-leak-v858-derived-from-lineage-audit.py"
+      - "tests/water-leak-v859-rtc-authoritative-metadata-discovery.py"
+      - ".github/workflows/water-leak-v859-rtc-authoritative-metadata-discovery.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rtc-authoritative-metadata-discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.59 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v859-rtc-authoritative-metadata-discovery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild source pair and preserve candidates
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v859-v843.log
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v859-v845.log
+      - name: Reconfirm exact GRD lineage
+        run: |
+          set -o pipefail
+          python tests/water-leak-v852-grd-source-provenance-audit.py 2>&1 | tee v859-v852.log
+          python tests/water-leak-v858-derived-from-lineage-audit.py 2>&1 | tee v859-v858.log
+      - name: Audit upstream GRD metadata without promoting RTC claims
+        run: |
+          set -o pipefail
+          python tests/water-leak-v856-grd-metadata-retry-audit.py 2>&1 | tee v859-v856.log
+      - name: Discover RTC item and collection processing documentation
+        run: |
+          set -o pipefail
+          python tests/water-leak-v859-rtc-authoritative-metadata-discovery.py 2>&1 | tee v859-audit.log
+      - name: Upload V8.59 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v859-rtc-authoritative-metadata-discovery
+          path: |
+            v859-rtc-authoritative-metadata-discovery.json
+            v858-derived-from-lineage-audit.json
+            v856-grd-metadata-retry-audit.json
+            v852-grd-source-provenance-audit.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v843-abobo-circular-radiometry-report.json
+            v859-v843.log
+            v859-v845.log
+            v859-v852.log
+            v859-v858.log
+            v859-v856.log
+            v859-audit.log
+          if-no-files-found: warn
+          retention-days: 30
