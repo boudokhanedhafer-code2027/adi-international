@@ -83,7 +83,7 @@ def s2_calibration(item,asset_key,sample):
     if offset is None:
         if baseline is None: return None,None,"MISSING_BASELINE_AND_OFFSET_METADATA"
         try:
-            nums=[int(x) for x in re.findall(r"\\d+",str(baseline))]
+            nums=[int(x) for x in re.findall(r"\d+",str(baseline))]
             major,minor=nums[0],nums[1]
             offset=-0.1 if (major,minor)>=(4,0) else 0.0
         except Exception: return None,None,"UNREADABLE_PROCESSING_BASELINE"
