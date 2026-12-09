@@ -29,11 +29,24 @@ def dms_to_decimal(s, sign):
     out=deg+minute/60+sec/3600
     return -out if sign=="-" else out
 
+def block(text, start_marker, end_marker):
+    a=text.find(start_marker)
+    if a<0: return ""
+    b=text.find(end_marker,a+len(start_marker))
+    return text[a:] if b<0 else text[a:b]
+
+def local_field(text,label):
+    m=re.search(r"(?m)^\s*"+re.escape(label)+r"\s*:\s*(.*?)\s*$",text)
+    return m.group(1) if m else None
+
 def parse_site_log(text):
     latraw=field(text,"Latitude (N is +)")
     lonraw=field(text,"Longitude (E is +)")
     lat=dms_to_decimal(latraw[1:],latraw[0]) if latraw else None
     lon=dms_to_decimal(lonraw[1:],lonraw[0]) if lonraw else None
+    receiver=block(text,"3.11 Receiver Type","3.x  Receiver Type")
+    antenna=block(text,"4.2  Antenna Type","4.x  Antenna Type")
+    ties=block(text,"5.   Surveyed Local Ties","6.   Frequency Standard")
     return {
       "prepared_date":field(text,"Date Prepared"),
       "station_name":field(text,"Site Name"),
@@ -45,15 +58,18 @@ def parse_site_log(text):
       "installation_date":field(text,"Date Installed"),
       "approximate_itrf_xyz_m":[field(text,"X coordinate (m)"),field(text,"Y coordinate (m)"),field(text,"Z coordinate (m)")],
       "approximate_itrf_latitude_deg":lat,"approximate_itrf_longitude_deg":lon,
-      "receiver_current":field(text,"3.11 Receiver Type"),
-      "receiver_firmware_current":field(text,"3.11 Firmware Version"),
-      "receiver_installation_date":field(text,"3.11 Date Installed"),
-      "antenna_current":field(text,"4.2 Antenna Type"),
-      "antenna_marker_to_arp_up_m":field(text,"Marker->ARP Up Ecc. (m)"),
-      "antenna_marker_to_arp_north_m":field(text,"Marker->ARP North Ecc(m)"),
-      "antenna_marker_to_arp_east_m":field(text,"Marker->ARP East Ecc(m)"),
-      "local_ties_section_present":bool(re.search(r"(?m)^\s*5\.[0-9]+\s+Tied Marker Name\s*:",text)),
-      "local_ties_detail":"No populated section 5.x was found." if not re.search(r"(?m)^\s*5\.[0-9]+\s+Tied Marker Name\s*:\s*\S",text) else "One or more local tie records may be present; inspect source log."
+      "receiver_current":local_field(receiver,"3.11 Receiver Type"),
+      "receiver_firmware_current":local_field(receiver,"Firmware Version"),
+      "receiver_installation_date":local_field(receiver,"Date Installed"),
+      "receiver_removal_date":local_field(receiver,"Date Removed"),
+      "antenna_current":local_field(antenna,"4.2  Antenna Type"),
+      "antenna_marker_to_arp_up_m":local_field(antenna,"Marker->ARP Up Ecc. (m)"),
+      "antenna_marker_to_arp_north_m":local_field(antenna,"Marker->ARP North Ecc(m)"),
+      "antenna_marker_to_arp_east_m":local_field(antenna,"Marker->ARP East Ecc(m)"),
+      "antenna_installation_date":local_field(antenna,"Date Installed"),
+      "antenna_removal_date":local_field(antenna,"Date Removed"),
+      "populated_local_tie_records":len(re.findall(r"(?m)^\s*5\.[0-9]+\s+Tied Marker Name\s*:\s*\S",ties)),
+      "local_ties_section_present":bool(ties)
     }
 
 def parse_sinex(raw, url):
@@ -111,7 +127,9 @@ def main():
     weekly_name="IGS0OPSSNX_20263260000_07D_07D_SOL.SNX.gz"
     urls=[
       "https://igs.gnsswhu.cn/pub/gps/products/2446/"+weekly_name,
+      "https://igs.ign.fr/pub/igs/products/2446/"+weekly_name,
       "https://igs-rf.ign.fr/pub/igs/products/2446/"+weekly_name,
+      "https://gssc.esa.int/cddis/gnss/products/2446/"+weekly_name,
       "https://cddis.nasa.gov/archive/gnss/products/2446/"+weekly_name,
       "https://igs.gnsswhu.cn/pub/gps/products/2433/IGS0OPSSNX_1994002_2026241_00U_SOL.SNX.gz"
     ]
@@ -119,6 +137,8 @@ def main():
     for url in urls:
         try:
             status,final,data=get(url,30_000_000)
+            if data.lstrip().startswith(b"<!DOCTYPE html") or data.lstrip().startswith(b"<html"):
+                raise ValueError("HTTP response was an HTML/login page, not a SINEX product")
             item=parse_sinex(data,final); item["http_status"]=status
             item["compressed_bytes"]=len(data)
             sinex.append(item)
