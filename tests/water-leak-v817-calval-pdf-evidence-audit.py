@@ -1,3 +1,4 @@
+# V8.17 trigger commit; audit logic unchanged.
 #!/usr/bin/env python3
 """V8.17 read-only extraction and evidence audit of official OPERA CalVal PDFs."""
 import hashlib, json, re, tempfile, time, zipfile
