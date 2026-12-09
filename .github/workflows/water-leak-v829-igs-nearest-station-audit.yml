@@ -1,5 +1,5 @@
 name: ADI WATER LEAK FINDER - V8.29 IGS Nearest Station Audit
-run-name: V8.29 read-only IGS station proximity audit
+run-name: V8.29.1 read-only IGS station proximity audit
 on:
   push:
     branches:
