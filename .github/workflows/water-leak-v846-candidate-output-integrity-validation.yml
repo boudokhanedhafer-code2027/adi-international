@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.46 Candidate Output Integrity Validation
+on:
+  push:
+    branches:
+      - water-leak-v846-candidate-output-integrity-validation
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v846-candidate-output-integrity-validation.py"
+      - ".github/workflows/water-leak-v846-candidate-output-integrity-validation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-real-abobo-candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated V8.46 validation branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v846-candidate-output-integrity-validation
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild real Sentinel-1 circular stack
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v846-ingestion.log
+      - name: Re-run V8.45 two-polarization screen
+        run: |
+          set -o pipefail
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v846-screen.log
+      - name: Validate candidate files, IDs, coordinates and map raster
+        run: |
+          set -o pipefail
+          python tests/water-leak-v846-candidate-output-integrity-validation.py 2>&1 | tee v846-validation.log
+      - name: Upload V8.46 validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v846-candidate-output-integrity-evidence
+          path: |
+            v845-abobo-exploratory-change.tif
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v845-abobo-exploratory-change-report.json
+            v846-output-integrity-validation.json
+            v846-ingestion.log
+            v846-screen.log
+            v846-validation.log
+          if-no-files-found: warn
+          retention-days: 30
