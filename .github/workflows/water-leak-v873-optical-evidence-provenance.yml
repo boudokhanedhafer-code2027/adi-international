@@ -1,0 +1,56 @@
+name: ADI WATER LEAK FINDER - V8.73 Optical Evidence Provenance QA
+on:
+  push:
+    branches: [water-leak-v873-optical-evidence-provenance]
+    paths:
+      - "tests/water-leak-v873-optical-evidence-provenance.py"
+      - ".github/workflows/water-leak-v873-optical-evidence-provenance.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical-provenance-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Checkout isolated V8.73 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v873-optical-evidence-provenance
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj requests shapely
+      - name: Rebuild source evidence chain through V8.72
+        run: |
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+          python tests/water-leak-v863-candidate-geospatial-qa.py
+          python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+          python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+          python tests/water-leak-v866-independent-evidence-confidence-scoring.py || python tests/water-leak-v866-evidence-confidence-scoring.py
+          python tests/water-leak-v867-independent-evidence-readiness.py
+          python tests/water-leak-v868-sentinel1-radar-map-labels.py
+          python tests/water-leak-v869-independent-optical-catalog.py
+          python tests/water-leak-v870-optical-pixel-pointing.py
+          python tests/water-leak-v872-integrated-radar-optical.py
+      - name: Separate calibration status from pixel QA and link candidate evidence
+        run: |
+          set -o pipefail
+          python tests/water-leak-v873-optical-evidence-provenance.py 2>&1 | tee v873-optical-evidence.log
+      - name: Upload V8.73 provenance map, records and QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v873-optical-evidence-provenance
+          path: |
+            v873-optical-evidence-provenance.json
+            v873-optical-evidence-provenance.csv
+            v873-optical-evidence-map.geojson
+            v873-optical-evidence-qa.json
+            v873-optical-evidence.log
+          if-no-files-found: warn
+          retention-days: 30
+# Isolated QA only: no merge, production deployment, or ADI commerce changes.
+# Optical observations provide surface context only; no leak or buried-asset detection claim.
