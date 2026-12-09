@@ -28,7 +28,7 @@ def find_service_urls(obj):
     if isinstance(obj,dict):
         for k,v in obj.items():
             if k.lower()=="url" and isinstance(v,str) and re.search(r"/(FeatureServer|MapServer)(/\d+)?/?$",v,re.I): out.add(v.rstrip("/"))
-            find_service_urls(v)
+            out.update(find_service_urls(v))
     elif isinstance(obj,list):
         for v in obj: find_service_urls(v)
     return sorted(out)
@@ -54,24 +54,31 @@ def inspect_layer(url):
     if not is_geodetic(name,fields):
         return {"layer_name":name,"layer_url":final,"status":"SKIPPED_NOT_IDENTIFIED_AS_GEODETIC","field_names":[f.get("name") for f in fields]}
     params={"where":"1=1","geometry":",".join(map(str,AOI)),"geometryType":"esriGeometryEnvelope","inSR":"4326","spatialRel":"esriSpatialRelIntersects","outFields":"*","returnGeometry":"true","outSR":"4326","f":"json","resultRecordCount":"200","resultOffset":"0"}
-    records=[]; errors=[]
+    records=[]; errors=[]; query_sr={"wkid":4326}
     for _ in range(5):
         try: data,_,_=get_json(urlq(url.rstrip("/")+"/query",**params))
         except Exception as e: errors.append(type(e).__name__+": "+str(e)[:200]); break
         if "error" in data: errors.append(str(data["error"])[:250]); break
+        query_sr=data.get("spatialReference") or {"wkid":4326}
         batch=data.get("features",[]); records.extend(batch)
         if not batch or len(batch)<int(params["resultRecordCount"]): break
         params["resultOffset"]=str(int(params["resultOffset"])+len(batch))
     output=[]
     for f in records[:1000]:
         a=f.get("attributes") or {}; g=f.get("geometry") or {}
-        sr=(meta.get("spatialReference") or meta.get("extent",{}).get("spatialReference") or {})
+        sr=query_sr
         lat=lon=None
         wkid=sr.get("latestWkid") or sr.get("wkid")
+        latval=attr(a,("latitude","lat")); lonval=attr(a,("longitude","long","lon"))
+        try:
+            if latval not in (None,"") and lonval not in (None,""):
+                lat=float(latval); lon=float(lonval)
+        except (TypeError,ValueError):
+            lat=lon=None
         if "x" in g and "y" in g and wkid in (4326,4269): lon,lat=float(g["x"]),float(g["y"])
         evidence={
-          "point_identifier":attr(a,("id","code","name","nom","point","borne","station")),
-          "coordinate_reference":attr(a,("crs","epsg","datum","reference","system","système")) or wkid,
+          "point_identifier":attr(a,("id","code","name","nom","point","borne","station","matricule")),
+          "coordinate_reference":attr(a,("crs","epsg","datum","reference","system","système")) or ("latitude/longitude attributes; datum and epoch unconfirmed" if lat is not None and lon is not None else wkid),
           "survey_date_or_epoch":attr(a,("date","survey","observation","epoch","époque")),
           "survey_method":attr(a,("method","méthode","survey","observation","type")),
           "horizontal_uncertainty":attr(a,("uncert","precision","précision","accuracy","sigma","std")),
