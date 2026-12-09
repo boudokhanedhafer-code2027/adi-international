@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.30 YKRO SINEX Metadata Audit
+run-name: V8.30 read-only YKRO site log and SINEX audit
+on:
+  push:
+    branches:
+      - water-leak-v830-ykro-sinex-metadata-audit
+    paths:
+      - "tests/water-leak-v830-ykro-sinex-metadata-audit.py"
+      - ".github/workflows/water-leak-v830-ykro-sinex-metadata-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ykro-sinex-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v830-ykro-sinex-metadata-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v830-ykro-sinex-metadata-audit.py
+      - name: Retrieve official site log and SINEX products (read-only)
+        run: |
+          set -o pipefail
+          python tests/water-leak-v830-ykro-sinex-metadata-audit.py 2>&1 | tee v830-ykro-sinex-metadata-audit.log
+      - name: Upload V8.30 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v830-ykro-sinex-metadata-audit-${{ github.run_id }}
+          path: |
+            v830-ykro-sinex-metadata-audit.json
+            v830-ykro-sinex-metadata-audit.log
+          if-no-files-found: warn
+          retention-days: 90
