@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.33 Official Point Fiche Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v833-official-point-fiche-audit
+    paths:
+      - "tests/water-leak-v833-official-point-fiche-audit.py"
+      - ".github/workflows/water-leak-v833-official-point-fiche-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-point-fiche-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated audit branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run read-only RGCI exact-point fiche audit
+        run: |
+          set -o pipefail
+          python tests/water-leak-v833-official-point-fiche-audit.py 2>&1 | tee v833-official-point-fiche-audit.log
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v833-official-point-fiche-evidence
+          path: |
+            v833-official-point-fiche-audit.json
+            v833-official-point-fiche-audit.log
+          if-no-files-found: warn
+          retention-days: 30
