@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.34 Official AB-0703 Survey Record Search
+
+on:
+  push:
+    branches:
+      - water-leak-v834-official-ab0703-survey-record-search
+    paths:
+      - "tests/water-leak-v834-official-ab0703-survey-record-search.py"
+      - ".github/workflows/water-leak-v834-official-ab0703-survey-record-search.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-survey-record-search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated audit branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Search official point fiche and survey records
+        run: |
+          set -o pipefail
+          python tests/water-leak-v834-official-ab0703-survey-record-search.py 2>&1 | tee v834-official-ab0703-survey-record-search.log
+      - name: Upload discovery evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v834-official-ab0703-survey-record-evidence
+          path: |
+            v834-official-ab0703-survey-record-search.json
+            v834-official-ab0703-survey-record-search.log
+          if-no-files-found: warn
+          retention-days: 30
