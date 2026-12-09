@@ -1,0 +1,34 @@
+name: ADI WATER LEAK FINDER - V8.75 Functional Interface Tests
+
+on:
+  push:
+    branches:
+      - water-leak-v875-data-validation-fixes
+    paths:
+      - "water-leak-finder/interface-v875/**"
+      - "tests/water-leak-v875-interface.spec.cjs"
+      - ".github/workflows/water-leak-v875-functional-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  interface-functional-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated V8.75 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v875-data-validation-fixes
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Playwright
+        run: |
+          npm init -y
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+      - name: Run V8.75 interface tests
+        run: npx playwright test tests/water-leak-v875-interface.spec.cjs --reporter=line
