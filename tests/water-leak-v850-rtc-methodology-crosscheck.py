@@ -50,7 +50,7 @@ def main():
       "srtm_1sec_dem_described":bool(re.search(r"SRTM 1Sec HGT",doc,re.I)),
       "terrain_flattening_and_correction_described":bool(re.search(r"terrain flattening",doc,re.I) and re.search(r"terrain correction",doc,re.I)),
       "mgrs_regridding_described":bool(re.search(r"MGRS",doc,re.I)),
-      "scene_metadata_tags_described":bool(re.search(r"SCENE_\\[N\\]_METADATA",doc,re.I)),
+      "scene_metadata_tags_described":bool(re.search(r"SCENE_\[N\]_METADATA",doc,re.I)),
     }
     collection=get_json(STAC+"/collections/sentinel-1-rtc")
     pair=source["pair"]
