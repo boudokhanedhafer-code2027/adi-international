@@ -1,0 +1,45 @@
+name: ADI WATER LEAK FINDER - V8.21 CalVal Scene Catalog Audit
+
+on:
+  push:
+    branches:
+      - water-leak-v821-calval-scene-catalog-audit
+    paths:
+      - "tests/water-leak-v821-calval-scene-catalog-audit.py"
+      - ".github/workflows/water-leak-v821-calval-scene-catalog-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calval-scene-catalog-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated V8.21 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v821-calval-scene-catalog-audit
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Compile read-only audit
+        run: python -m py_compile tests/water-leak-v821-calval-scene-catalog-audit.py
+      - name: Retrieve and inspect published scene-ID catalog
+        run: |
+          set -o pipefail
+          python tests/water-leak-v821-calval-scene-catalog-audit.py 2>&1 | tee v821-calval-scene-catalog-audit.log
+      - name: Upload V8.21 audit evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v821-calval-scene-catalog-audit-${{ github.run_id }}
+          path: |
+            v821-calval-scene-catalog-audit.json
+            v821-calval-scene-catalog-audit.log
+          if-no-files-found: warn
+          retention-days: 90
