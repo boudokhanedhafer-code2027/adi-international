@@ -191,3 +191,5 @@ def main():
         "native_grid":report["native_grid"],"decision":report["decision"]},indent=2))
 
 if __name__=="__main__": main()
+
+# V8.41 workflow trigger verification commit; no processing behavior changed.
