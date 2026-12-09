@@ -1,0 +1,45 @@
+name: ADI WATER LEAK FINDER - V8.25 Calibration Provenance and Geolocation Audit
+on:
+  push:
+    branches:
+      - water-leak-v825-calibration-provenance-geolocation-audit
+    paths:
+      - "tests/water-leak-v825-calibration-provenance-geolocation-audit.py"
+      - ".github/workflows/water-leak-v825-calibration-provenance-geolocation-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calibration-provenance-geolocation-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout isolated V8.25 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v825-calibration-provenance-geolocation-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only audit dependencies
+        run: python -m pip install --disable-pip-version-check requests planetary-computer rasterio
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v825-calibration-provenance-geolocation-audit.py
+      - name: Inspect provenance and geolocation metadata
+        env:
+          GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+          GDAL_HTTP_MERGE_CONSECUTIVE_RANGES: "YES"
+          CPL_VSIL_CURL_ALLOWED_EXTENSIONS: ".tif,.tiff"
+        run: |
+          set -o pipefail
+          python tests/water-leak-v825-calibration-provenance-geolocation-audit.py 2>&1 | tee v825-calibration-provenance-geolocation-audit.log
+      - name: Upload V8.25 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v825-calibration-provenance-geolocation-audit-${{ github.run_id }}
+          path: |
+            v825-calibration-provenance-geolocation-audit.json
+            v825-calibration-provenance-geolocation-audit.log
+          if-no-files-found: warn
+          retention-days: 90
