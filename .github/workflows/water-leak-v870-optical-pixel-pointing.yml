@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.70 Optical Pixel Pointing
+on:
+  push:
+    branches: [water-leak-v870-optical-pixel-pointing]
+    paths:
+      - "tests/water-leak-v870-optical-pixel-pointing.py"
+      - ".github/workflows/water-leak-v870-optical-pixel-pointing.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  optical-pixel-pointing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout isolated V8.70 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v870-optical-pixel-pointing
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj requests shapely
+      - name: Rebuild V8.43 to V8.69 evidence chain
+        run: |
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+          python tests/water-leak-v863-candidate-geospatial-qa.py
+          python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+          python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+          python tests/water-leak-v866-evidence-confidence-scoring.py
+          python tests/water-leak-v867-independent-evidence-readiness.py
+          python tests/water-leak-v868-sentinel1-radar-map-labels.py
+          python tests/water-leak-v869-independent-optical-catalog.py
+      - name: Extract real optical raster pixels at candidate coordinates
+        run: |
+          set -o pipefail
+          python tests/water-leak-v870-optical-pixel-pointing.py 2>&1 | tee v870-optical-pixel-pointing.log
+      - name: Upload V8.70 GIS map, observations and QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v870-optical-pixel-pointing
+          path: |
+            v870-optical-pixel-observations.json
+            v870-optical-pixel-observations.csv
+            v870-anomaly-map-optical-evidence.geojson
+            v870-optical-pixel-qa.json
+            v870-optical-pixel-pointing.log
+            v868-sentinel1-radar-anomalies-map.geojson
+          if-no-files-found: warn
+          retention-days: 30
+# Isolated exploratory GIS output only. No merge, deployment or ADI commerce changes.
+# Optical data do not prove buried infrastructure or a leak.
