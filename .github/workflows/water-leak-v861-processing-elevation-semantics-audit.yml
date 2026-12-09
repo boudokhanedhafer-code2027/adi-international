@@ -89,3 +89,5 @@ jobs:
             v861-audit.log
           if-no-files-found: warn
           retention-days: 30
+
+# V8.61 isolated execution trigger: workflow-only change; no production deployment.
