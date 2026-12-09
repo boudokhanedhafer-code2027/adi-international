@@ -1,0 +1,53 @@
+name: ADI WATER LEAK FINDER - V8.50 RTC Methodology Crosscheck
+on:
+  push:
+    branches:
+      - water-leak-v850-rtc-methodology-crosscheck
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v849-sentinel1-scene-calibration-audit.py"
+      - "tests/water-leak-v850-rtc-methodology-crosscheck.py"
+      - ".github/workflows/water-leak-v850-rtc-methodology-crosscheck.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rtc-methodology-crosscheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated V8.50 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v850-rtc-methodology-crosscheck
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild exact V8.43 source report
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v850-source-rebuild.log
+      - name: Re-run exact V8.49 scene provenance audit
+        run: |
+          set -o pipefail
+          python tests/water-leak-v849-sentinel1-scene-calibration-audit.py 2>&1 | tee v850-v849-rebuild.log
+      - name: Cross-check collection methodology without promoting it to scene proof
+        run: |
+          set -o pipefail
+          python tests/water-leak-v850-rtc-methodology-crosscheck.py 2>&1 | tee v850-methodology-crosscheck.log
+      - name: Upload V8.50 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v850-rtc-methodology-crosscheck
+          path: |
+            v850-rtc-methodology-crosscheck.json
+            v849-sentinel1-scene-calibration-audit.json
+            v843-abobo-circular-radiometry-report.json
+            v850-source-rebuild.log
+            v850-v849-rebuild.log
+            v850-methodology-crosscheck.log
+          if-no-files-found: warn
+          retention-days: 30
