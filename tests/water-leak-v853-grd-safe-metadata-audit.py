@@ -41,8 +41,14 @@ def main():
             results.append({"rtc_scene_id":scene.get("rtc_scene_id"),"status":"UPSTREAM_GRD_ITEM_UNAVAILABLE"})
             continue
         for item in valid:
+            # Resolve the exact upstream GRD item again to obtain live asset URLs.
+            item_url="https://planetarycomputer.microsoft.com/api/stac/v1/collections/"+item["collection"]+"/items/"+item["id"]
+            req=Request(item_url,headers={"User-Agent":"ADI-WLF-V8.53","Accept":"application/geo+json"})
+            with urlopen(req,timeout=90) as response:
+                live_item=json.loads(response.read().decode("utf-8"))
+            live_assets=live_item.get("assets",{})
             files=[]
-            for key,asset in item.get("assets",{}).items():
+            for key,asset in live_assets.items():
                 href=asset.get("href")
                 if not href or not PAT.search(key+" "+str(asset.get("title",""))+" "+str(asset.get("type",""))):
                     continue
