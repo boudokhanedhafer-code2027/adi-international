@@ -22,3 +22,8 @@ Ce dossier reprend les 11 candidats de l'artefact V8.78 sans recalculer ni dépl
 ## Données attendues par point
 
 Le fichier JSON associe à chaque identifiant les coordonnées provisoires, dates et identifiants d'acquisition, deltas VV/VH, puis un formulaire de relevé terrain vide. Les champs de relevé sont intentionnellement vides : aucune visite terrain n'a été réalisée dans cette tâche.
+
+
+## Carte géographique V8.80
+
+Une carte interactive et les exports GeoJSON, KML et GPX sont générés automatiquement par `build_visit_map.py` pour préparer les visites des 11 points. La numérotation propose un ordre de proximité à vol d'oiseau depuis le centre de référence d'Abobo; elle ne calcule pas un trajet routier. Les coordonnées restent provisoires et non certifiées.
