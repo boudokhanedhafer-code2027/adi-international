@@ -1,0 +1,59 @@
+name: ADI WATER LEAK FINDER - V8.54 Signed GRD Metadata Audit
+on:
+  push:
+    branches:
+      - water-leak-v854-signed-grd-metadata-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v852-grd-source-provenance-audit.py"
+      - "tests/water-leak-v854-signed-grd-metadata-audit.py"
+      - ".github/workflows/water-leak-v854-signed-grd-metadata-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-grd-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout isolated V8.54 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v854-signed-grd-metadata-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild RTC pair and candidates
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v854-v843.log
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v854-v845.log
+      - name: Trace exact GRD source products
+        run: |
+          set -o pipefail
+          python tests/water-leak-v852-grd-source-provenance-audit.py 2>&1 | tee v854-v852.log
+      - name: Download signed SAFE and calibration metadata
+        run: |
+          set -o pipefail
+          python tests/water-leak-v854-signed-grd-metadata-audit.py 2>&1 | tee v854-audit.log
+      - name: Upload V8.54 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v854-signed-grd-metadata-audit
+          path: |
+            v854-signed-grd-metadata-audit.json
+            v852-grd-source-provenance-audit.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v843-abobo-circular-radiometry-report.json
+            v854-v843.log
+            v854-v845.log
+            v854-v852.log
+            v854-audit.log
+          if-no-files-found: warn
+          retention-days: 30
