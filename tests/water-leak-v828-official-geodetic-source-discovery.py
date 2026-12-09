@@ -112,7 +112,7 @@ def main():
     results = [fetch(s) for s in SOURCES]
     reachable = sum(1 for r in results if r.get("http_status") and 200 <= r["http_status"] < 400)
     report = {
-        "version": "V8.28",
+        "version": "V8.28",  # isolated source-discovery audit revision
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "mode": "READ_ONLY_OFFICIAL_SOURCE_DISCOVERY",
         "pilot": "Abobo, Côte d'Ivoire",
