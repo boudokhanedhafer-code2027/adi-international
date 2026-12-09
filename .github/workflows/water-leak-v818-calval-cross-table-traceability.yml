@@ -1,0 +1,45 @@
+name: ADI WATER LEAK FINDER - V8.18 CalVal Cross-Table Traceability
+
+on:
+  push:
+    branches:
+      - water-leak-v818-calval-cross-table-traceability
+    paths:
+      - "tests/water-leak-v818-calval-cross-table-traceability.py"
+      - ".github/workflows/water-leak-v818-calval-cross-table-traceability.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calval-cross-table-traceability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.18 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v818-calval-cross-table-traceability
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install audit dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v818-calval-cross-table-traceability.py
+      - name: Stream official archive and inspect every CSV member
+        run: |
+          set -o pipefail
+          python tests/water-leak-v818-calval-cross-table-traceability.py 2>&1 | tee v818-calval-cross-table-traceability.log
+      - name: Upload V8.18 report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v818-calval-cross-table-traceability-${{ github.run_id }}
+          path: |
+            v818-calval-cross-table-traceability.json
+            v818-calval-cross-table-traceability.log
+          if-no-files-found: warn
+          retention-days: 90
