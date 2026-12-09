@@ -1,0 +1,49 @@
+name: ADI WATER LEAK FINDER - V8.23 Sentinel-1 Native Raster QA
+
+on:
+  push:
+    branches:
+      - water-leak-v823-sentinel1-native-raster-qa
+    paths:
+      - "tests/water-leak-v823-sentinel1-native-raster-qa.py"
+      - ".github/workflows/water-leak-v823-sentinel1-native-raster-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sentinel1-native-raster-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout isolated V8.23 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v823-sentinel1-native-raster-qa
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install raster QA dependencies
+        run: python -m pip install --disable-pip-version-check requests planetary-computer rasterio
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v823-sentinel1-native-raster-qa.py
+      - name: Inspect native VV/VH COG windows without resampling
+        env:
+          GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+          GDAL_HTTP_MERGE_CONSECUTIVE_RANGES: "YES"
+          CPL_VSIL_CURL_ALLOWED_EXTENSIONS: ".tif"
+        run: |
+          set -o pipefail
+          python tests/water-leak-v823-sentinel1-native-raster-qa.py 2>&1 | tee v823-sentinel1-native-raster-qa.log
+      - name: Upload V8.23 native raster QA evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v823-sentinel1-native-raster-qa-${{ github.run_id }}
+          path: |
+            v823-sentinel1-native-raster-qa.json
+            v823-sentinel1-native-raster-qa.log
+          if-no-files-found: warn
+          retention-days: 90
