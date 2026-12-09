@@ -1,0 +1,68 @@
+name: ADI WATER LEAK FINDER - V8.66 Evidence-Gated Confidence Scoring
+on:
+  push:
+    branches:
+      - water-leak-v866-evidence-confidence-scoring
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v863-candidate-geospatial-qa.py"
+      - "tests/water-leak-v864-temporal-radiometric-comparability-audit.py"
+      - "tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py"
+      - "tests/water-leak-v866-evidence-confidence-scoring.py"
+      - ".github/workflows/water-leak-v866-evidence-confidence-scoring.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence-gated-confidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.66 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v866-evidence-confidence-scoring
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild V8.43 paired Abobo raster
+        run: python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+      - name: Rebuild V8.45 exploratory anomaly candidates
+        run: python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+      - name: Re-run V8.63 geospatial QA
+        run: python tests/water-leak-v863-candidate-geospatial-qa.py
+      - name: Re-run V8.64 comparability audit
+        run: python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+      - name: Rebuild V8.65 cause hypotheses
+        run: python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+      - name: Calculate evidence-gated confidence fields
+        run: |
+          set -o pipefail
+          python tests/water-leak-v866-evidence-confidence-scoring.py 2>&1 | tee v866-confidence.log
+      - name: Upload V8.66 confidence GIS and QA outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v866-evidence-gated-confidence-scoring
+          path: |
+            v866-confidence-methodology-and-qa.json
+            v866-candidate-confidence.geojson
+            v866-candidate-confidence.csv
+            v865-buried-utility-cause-hypotheses.json
+            v865-candidate-cause-hypotheses.geojson
+            v864-temporal-radiometric-comparability-audit.json
+            v863-candidate-geospatial-qa.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v843-abobo-circular-radiometry-report.json
+            v866-confidence.log
+          if-no-files-found: warn
+          retention-days: 30
+
+# Isolated exploratory workflow only: no main merge, no production deployment.
+# No fabricated confidence percentages, GPS coordinates, or leak diagnoses.
+# ADI INTERNATIONAL commerce remains untouched.
