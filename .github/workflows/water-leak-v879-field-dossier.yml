@@ -1,29 +1,33 @@
-name: ADI WATER LEAK FINDER - V8.79 Field Verification Dossier
+name: ADI WATER LEAK FINDER - V8.80 Geographic Field Visit Map
 on:
   push:
     branches: [water-leak-v879-field-verification-dossier]
     paths:
       - 'field-verification/**'
       - 'tests/test_v879_field_dossier.py'
+      - 'tests/test_v880_field_visit_map.py'
       - '.github/workflows/water-leak-v879-field-dossier.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  validate-field-dossier:
+  validate-and-build-field-map:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate V8.79 dossier integrity and safety gates
+      - name: Validate V8.79 field dossier
         run: python tests/test_v879_field_dossier.py
-      - name: Upload field dossier
+      - name: Build and validate V8.80 geographic visit map
+        run: python tests/test_v880_field_visit_map.py
+      - name: Upload field map and visit exports
         uses: actions/upload-artifact@v4
         with:
-          name: v879-field-verification-dossier
+          name: v880-geographic-field-visit-map
           path: |
             field-verification/v879-field-dossier.json
             field-verification/README.md
+            field-verification/map/*
           if-no-files-found: error
