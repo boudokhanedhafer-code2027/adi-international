@@ -20,8 +20,8 @@ V845 = Path("v845-abobo-exploratory-change-report.json")
 GEOJSON = Path("v845-abobo-exploratory-anomalies.geojson")
 CSV = Path("v845-abobo-exploratory-anomalies.csv")
 MAX_BYTES = 8 * 1024 * 1024
-TS = re.compile(r"(?<!\\d)(20\\d{2}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)(?!\\d)")
-NUM = re.compile(r"(?<![A-Za-z0-9_.])[-+]?(?:\\d+\\.\\d*|\\.\\d+|\\d+)(?:[eE][-+]?\\d+)?")
+TS = re.compile(r"(?<!\d)(20\d{2}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)(?!\d)")
+NUM = re.compile(r"(?<![A-Za-z0-9_.])[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
 
 def get_json(url):
     req=Request(url,headers={"User-Agent":"ADI-WLF-V8.61-semantic-audit","Accept":"application/geo+json, application/json"})
@@ -134,7 +134,7 @@ def main():
             for t in a.get("processing_elevation_tags",[]):
                 all_keys_and_values.append(t["key"]+" "+t["raw_value"])
     joined=" ".join(all_keys_and_values)
-    dem_source=bool(re.search(r"(?i)(SRTM|Copernicus\\s*DEM|AW3D|NASADEM|DEM[_ -]?(source|product|version)|elevation[_ -]?(model|source|product|version))",joined))
+    dem_source=bool(re.search(r"(?i)(SRTM|Copernicus\s*DEM|AW3D|NASADEM|DEM[_ -]?(source|product|version)|elevation[_ -]?(model|source|product|version))",joined))
     elevation_profile=bool(re.search(r"(?i)ProcessingElevation",joined))
     summary={
         "rtc_scenes_reopened":len(scenes),
