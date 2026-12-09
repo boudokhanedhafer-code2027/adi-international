@@ -144,3 +144,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# V8.66 execution trigger: confidence values remain evidence-gated and null when unsupported.
