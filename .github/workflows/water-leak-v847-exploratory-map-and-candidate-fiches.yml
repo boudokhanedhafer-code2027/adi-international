@@ -1,0 +1,65 @@
+name: ADI WATER LEAK FINDER - V8.47 Exploratory Map and Candidate Fiches
+on:
+  push:
+    branches:
+      - water-leak-v847-exploratory-map-and-candidate-fiches
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v846-candidate-output-integrity-validation.py"
+      - "tests/water-leak-v847-exploratory-map-and-candidate-fiches.py"
+      - ".github/workflows/water-leak-v847-exploratory-map-and-candidate-fiches.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-exploratory-map-and-fiches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout isolated V8.47 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v847-exploratory-map-and-candidate-fiches
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild real Sentinel-1 circular stack
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v847-ingestion.log
+      - name: Re-run two-polarization exploratory screening
+        run: |
+          set -o pipefail
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v847-screen.log
+      - name: Revalidate candidate outputs
+        run: |
+          set -o pipefail
+          python tests/water-leak-v846-candidate-output-integrity-validation.py 2>&1 | tee v847-integrity.log
+      - name: Build candidate map, KML and individual fiches
+        run: |
+          set -o pipefail
+          python tests/water-leak-v847-exploratory-map-and-candidate-fiches.py 2>&1 | tee v847-map-build.log
+      - name: Upload V8.47 map and field-check package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v847-abobo-exploratory-map-and-fiches
+          path: |
+            v847-abobo-candidate-map.html
+            v847-abobo-candidate-map.kml
+            v847-candidate-map-manifest.json
+            v847-candidate-fiches/
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v845-abobo-exploratory-change.tif
+            v845-abobo-exploratory-change-report.json
+            v846-output-integrity-validation.json
+            v847-ingestion.log
+            v847-screen.log
+            v847-integrity.log
+            v847-map-build.log
+          if-no-files-found: warn
+          retention-days: 30
