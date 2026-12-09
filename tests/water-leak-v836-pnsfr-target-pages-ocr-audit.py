@@ -101,5 +101,5 @@ if __name__=="__main__":
     try: main()
     except Exception as e:
         print(f"V8.36 OCR AUDIT ERROR: {type(e).__name__}: {e}",file=sys.stderr); raise
-\n# Trigger V8.36 after workflow registration; OCR logic unchanged.\n
+
 # V8.36 retry: use checksum-verified V8.35 artifact if external DNS is unavailable.
