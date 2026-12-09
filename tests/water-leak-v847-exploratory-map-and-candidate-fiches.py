@@ -66,6 +66,7 @@ def main():
                           "platform":pair.get("platform"),"orbit_state":pair.get("orbit_state"),
                           "relative_orbit":pair.get("relative_orbit")},
           "map_display_label":RADAR_LABEL,"map_category":RADAR_CATEGORY,"map_source_label":"Sentinel-1 SAR VV/VH",
+          "leak_confirmed":False,"field_verification_required":True,"gps_accuracy_certified":False,
           "interpretation":"Anomalie radar Sentinel-1 : changement exploratoire de rétrodiffusion VV/VH entre deux dates; ne prouve pas une fuite, une conduite, une vanne ou du métal enterré.",
           "field_check":{"required":True,"result":"NOT_CHECKED"},
           "limitations":report.get("limitations",[]),
