@@ -76,3 +76,5 @@ if __name__ == "__main__":
     main()
 
 # Trigger V8.68 isolated Sentinel-1 map-label QA.
+
+# Trigger isolated V8.68 cartographic QA after workflow registration.
