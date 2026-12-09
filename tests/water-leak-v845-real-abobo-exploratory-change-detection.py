@@ -92,6 +92,8 @@ def main():
             csv_rows.append(c)
         candidate_labels=[i for i in range(1,nlabels+1) if np.count_nonzero(labels==i)>=MIN_CLUSTER_PIXELS]
         candidate_mask=np.isin(labels,candidate_labels).astype("uint8")
+        threshold_pixel_count=int(mask.sum())
+        retained_candidate_pixel_count=int(candidate_mask.sum())
         profile=ds.profile.copy()
         profile.update(driver="GTiff",count=3,dtype="float32",nodata=-9999.0,compress="deflate")
         with rasterio.open(OUT_TIF,"w",**profile) as out:
@@ -112,7 +114,7 @@ def main():
         "connected_component_connectivity":8,"minimum_cluster_pixels":MIN_CLUSTER_PIXELS,
         "robust_scale":"1.4826 * median absolute deviation","resampling_used":False},
       "valid_common_circle_pixels":int(valid.sum()),"vv_delta_statistics":svv,"vh_delta_statistics":svh,
-      "candidate_pixel_count":int(mask.sum()),"components_total_before_minimum":int(nlabels),
+      "candidate_pixel_count":retained_candidate_pixel_count,"threshold_pixel_count_before_min_cluster_filter":threshold_pixel_count,"components_total_before_minimum":int(nlabels),
       "candidate_count":len(components),"candidates":components,
       "outputs":{"change_geotiff":OUT_TIF,"geojson":OUT_GEOJSON,"csv":OUT_CSV},
       "interpretation":"Candidates are areas of statistically unusual two-date SAR backscatter change in the selected AOI. They are not evidence of a water leak.",
@@ -127,7 +129,7 @@ def main():
         "main_modified":False,"commerce_modified":False,"production_deployed":False}}
     Path(OUT_REPORT).write_text(json.dumps(report,indent=2),encoding="utf-8")
     print(json.dumps({"status":"V845_EXPLORATORY_CHANGE_SCREEN_COMPLETE","candidate_count":len(components),
-        "candidate_pixel_count":int(mask.sum()),"valid_common_circle_pixels":int(valid.sum()),
+        "candidate_pixel_count":retained_candidate_pixel_count,"threshold_pixel_count_before_min_cluster_filter":threshold_pixel_count,"valid_common_circle_pixels":int(valid.sum()),
         "vv_delta_statistics":svv,"vh_delta_statistics":svh,
         "decision":"PROVISIONAL_FIELD_CHECK_LOCATIONS_ONLY" if components else "NO_CANDIDATE_PASSED_CONSERVATIVE_TWO_POLARIZATION_SCREEN"},indent=2))
 
