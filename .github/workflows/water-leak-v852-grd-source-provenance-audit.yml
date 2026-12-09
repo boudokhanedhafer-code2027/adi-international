@@ -1,0 +1,55 @@
+name: ADI WATER LEAK FINDER - V8.52 GRD Source Provenance Audit
+on:
+  push:
+    branches:
+      - water-leak-v852-grd-source-provenance-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v852-grd-source-provenance-audit.py"
+      - ".github/workflows/water-leak-v852-grd-source-provenance-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  grd-source-provenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout isolated V8.52 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v852-grd-source-provenance-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild exact Sentinel-1 RTC pair
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v852-v843-rebuild.log
+      - name: Rebuild exploratory candidate evidence
+        run: |
+          set -o pipefail
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v852-v845-rebuild.log
+      - name: Trace upstream GRD products and provenance
+        run: |
+          set -o pipefail
+          python tests/water-leak-v852-grd-source-provenance-audit.py 2>&1 | tee v852-audit.log
+      - name: Upload V8.52 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v852-grd-source-provenance-audit
+          path: |
+            v852-grd-source-provenance-audit.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v843-abobo-circular-radiometry-report.json
+            v852-v843-rebuild.log
+            v852-v845-rebuild.log
+            v852-audit.log
+          if-no-files-found: warn
+          retention-days: 30
