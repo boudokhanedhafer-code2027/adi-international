@@ -1,0 +1,42 @@
+name: ADI WATER LEAK FINDER - V8.27 Ground Control Evidence Audit
+on:
+  push:
+    branches:
+      - water-leak-v827-ground-control-evidence-audit
+    paths:
+      - "tests/water-leak-v827-ground-control-evidence-audit.py"
+      - ".github/workflows/water-leak-v827-ground-control-evidence-audit.yml"
+      - "evidence/geodetic-control/**"
+      - "data/geodetic-control/**"
+      - "reference/geodetic-control/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ground-control-evidence-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated V8.27 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v827-ground-control-evidence-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v827-ground-control-evidence-audit.py
+      - name: Validate supplied survey evidence
+        run: |
+          set -o pipefail
+          python tests/water-leak-v827-ground-control-evidence-audit.py 2>&1 | tee v827-ground-control-evidence-audit.log
+      - name: Upload V8.27 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v827-ground-control-evidence-audit-${{ github.run_id }}
+          path: |
+            v827-ground-control-evidence-audit.json
+            v827-ground-control-evidence-audit.log
+          if-no-files-found: warn
+          retention-days: 90
