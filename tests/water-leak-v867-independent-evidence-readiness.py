@@ -62,3 +62,5 @@ def main():
  print(json.dumps(result,indent=2,ensure_ascii=False))
 
 if __name__=="__main__": main()
+
+# Trigger V8.67 isolated evidence-readiness execution.
