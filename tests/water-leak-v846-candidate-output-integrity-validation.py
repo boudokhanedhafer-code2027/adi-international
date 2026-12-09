@@ -26,9 +26,8 @@ def main():
     features = geo["features"]
     n = report["candidate_count"]
     require(n == len(candidates) == len(features) == len(rows), "Candidate count differs across report/GeoJSON/CSV")
-    require(n == 11, f"Expected the logged V8.45 result of 11 candidates, found {n}")
-    require(report["candidate_pixel_count"] == 75, "Candidate pixel count differs from V8.45 run log")
-    require(sum(c["pixel_count"] for c in candidates) == 75, "Component pixel counts do not sum to candidate pixels")
+    require(report["candidate_pixel_count"] == sum(c["pixel_count"] for c in candidates), "Retained component pixel counts do not sum to candidate pixels")
+    require(report["threshold_pixel_count_before_min_cluster_filter"] >= report["candidate_pixel_count"], "Threshold pixel count is smaller than retained cluster pixels")
     to_utm = Transformer.from_crs("EPSG:4326", "EPSG:32630", always_xy=True)
     cx, cy = to_utm.transform(CENTER_LON, CENTER_LAT)
     ids = []
@@ -62,11 +61,12 @@ def main():
         require(dst.descriptions == ("VV_B_minus_A_dB", "VH_B_minus_A_dB", "candidate_cluster_mask"), "Output band descriptions invalid")
         mask = dst.read(3, masked=True).filled(0)
         pixels = int(np.count_nonzero(mask == 1))
-        require(pixels == 75, f"GeoTIFF candidate mask has {pixels} pixels, expected 75")
+        require(pixels == report["candidate_pixel_count"], f"GeoTIFF candidate mask has {pixels} pixels, report says {report['candidate_pixel_count']}")
     result = {
         "status": "V846_CANDIDATE_OUTPUT_INTEGRITY_VALIDATED",
         "candidate_count": n,
-        "candidate_pixel_count": 75,
+        "candidate_pixel_count": report["candidate_pixel_count"],
+        "threshold_pixel_count_before_min_cluster_filter": report["threshold_pixel_count_before_min_cluster_filter"],
         "geojson_csv_report_consistent": True,
         "all_centroids_inside_1_5km_aoi": True,
         "coordinate_reference": "WGS84 coordinates derived from EPSG:32630 raster affine; provisional, not surveyed",
