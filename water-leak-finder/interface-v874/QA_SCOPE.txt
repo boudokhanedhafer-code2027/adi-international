@@ -1,0 +1,1 @@
+Static QA scope: responsive viewport, Leaflet map, 11 candidate IDs, GeoJSON import, CSV export, filters, provisional-coordinate warnings, no leak claims, no numeric confidence, and no production deployment.
