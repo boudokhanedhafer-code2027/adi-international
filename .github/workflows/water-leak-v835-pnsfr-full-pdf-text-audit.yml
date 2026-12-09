@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.35 PNSFR Full PDF Text Audit
+on:
+  push:
+    branches:
+      - water-leak-v835-pnsfr-full-pdf-text-audit
+    paths:
+      - "tests/water-leak-v835-pnsfr-full-pdf-text-audit.py"
+      - ".github/workflows/water-leak-v835-pnsfr-full-pdf-text-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pnsfr-full-pdf-text-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated audit branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PDF text extraction dependency
+        run: python -m pip install --disable-pip-version-check pypdf
+      - name: Extract and audit official PDF text
+        run: |
+          set -o pipefail
+          python tests/water-leak-v835-pnsfr-full-pdf-text-audit.py 2>&1 | tee v835-pnsfr-full-pdf-text-audit.log
+      - name: Upload V8.35 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v835-pnsfr-full-pdf-text-evidence
+          path: |
+            v835-pnsfr-full-pdf-text-audit.json
+            v835-pnsfr-full-pdf-text-audit.log
+            v835-pnsfr-source.pdf
+          if-no-files-found: warn
+          retention-days: 30
