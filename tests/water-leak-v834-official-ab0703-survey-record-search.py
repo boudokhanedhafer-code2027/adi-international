@@ -117,3 +117,5 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# Trigger V8.34 after workflow registration; audit logic unchanged.
