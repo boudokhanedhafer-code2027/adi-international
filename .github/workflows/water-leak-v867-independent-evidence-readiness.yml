@@ -1,0 +1,68 @@
+name: ADI WATER LEAK FINDER - V8.67 Independent Evidence Readiness
+on:
+  push:
+    branches:
+      - water-leak-v867-independent-evidence-readiness
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v863-candidate-geospatial-qa.py"
+      - "tests/water-leak-v864-temporal-radiometric-comparability-audit.py"
+      - "tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py"
+      - "tests/water-leak-v866-evidence-confidence-scoring.py"
+      - "tests/water-leak-v867-independent-evidence-readiness.py"
+      - ".github/workflows/water-leak-v867-independent-evidence-readiness.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-evidence-readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout isolated V8.67 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v867-independent-evidence-readiness
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj
+      - name: Rebuild V8.43 paired Abobo raster
+        run: python tests/water-leak-v843-circular-aoi-radiometry-audit.py
+      - name: Rebuild V8.45 exploratory anomaly candidates
+        run: python tests/water-leak-v845-real-abobo-exploratory-change-detection.py
+      - name: Re-run V8.63 geospatial QA
+        run: python tests/water-leak-v863-candidate-geospatial-qa.py
+      - name: Re-run V8.64 comparability audit
+        run: python tests/water-leak-v864-temporal-radiometric-comparability-audit.py
+      - name: Rebuild V8.65 cause hypotheses
+        run: python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py
+      - name: Rebuild V8.66 confidence schema
+        run: python tests/water-leak-v866-evidence-confidence-scoring.py
+      - name: Build V8.67 independent evidence readiness register
+        run: |
+          set -o pipefail
+          python tests/water-leak-v867-independent-evidence-readiness.py 2>&1 | tee v867-evidence-readiness.log
+      - name: Upload V8.67 GIS evidence register and QA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v867-independent-evidence-readiness
+          path: |
+            v867-candidate-independent-evidence.geojson
+            v867-candidate-independent-evidence.csv
+            v867-independent-evidence-readiness-qa.json
+            v867-evidence-readiness.log
+            v866-candidate-confidence.geojson
+            v866-candidate-confidence.csv
+            v866-confidence-methodology-and-qa.json
+            v865-candidate-cause-hypotheses.geojson
+            v864-temporal-radiometric-comparability-audit.json
+            v863-candidate-geospatial-qa.json
+          if-no-files-found: warn
+          retention-days: 30
+# Isolated exploratory branch only. No main merge, production deployment or ADI commerce changes.
+# No fabricated coordinates, observations, confidence percentages or leak diagnoses.
