@@ -145,3 +145,5 @@ def main():
         raise RuntimeError("All STAC catalogue queries failed; no evidence ingestion claimed")
 
 if __name__=="__main__": main()
+
+# Trigger V8.69 isolated real optical STAC catalogue discovery.
