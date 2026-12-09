@@ -1,0 +1,38 @@
+name: ADI WATER LEAK FINDER - V8.40 Planetary Computer SAS-Signed Raster Access
+on:
+  push:
+    branches:
+      - water-leak-v840-sas-signed-raster-access
+    paths:
+      - "tests/water-leak-v840-sas-signed-raster-access.py"
+      - ".github/workflows/water-leak-v840-sas-signed-raster-access.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sas-signed-raster-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v840-sas-signed-raster-access
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install raster reader
+        run: python -m pip install --disable-pip-version-check rasterio
+      - name: Sign and inspect real Sentinel-1 RTC VV/VH rasters
+        run: |
+          set -o pipefail
+          python tests/water-leak-v840-sas-signed-raster-access.py 2>&1 | tee v840-sas-raster-access.log
+      - name: Upload V8.40 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v840-sas-raster-access-evidence
+          path: |
+            v840-sas-raster-access-evidence.json
+            v840-sas-raster-access.log
+          if-no-files-found: error
+          retention-days: 30
