@@ -45,7 +45,7 @@ SOURCES = [
     },
     {
         "id": "ESA_SENTINEL1_GEOMETRIC_CALIBRATION_REPORT",
-        "url": "https://sentiwiki.copernicus.eu/__attachments/1681272/DI-MPC-APR-0715%20-%20Sentinel-1%20Annual%20Performance%20Report%202024%20-%202.1.pdf",
+        "url": "https://sentiwiki.copernicus.eu/__attachments/1681272/DI-MPC-APR-0715%20-%20Sentinel-1%20Annual%20Performance%20Report%202024%20-%202.1.pdf?inst-v=aa4d6a19-10ba-4d86-8ad9-b06c3f577f80",
         "authority": "European Space Agency / Copernicus Sentinel-1",
         "purpose": "Documented geometric calibration and validation corner-reflector observatories",
         "required_terms": ["corner reflector", "Wettzell", "Yarragadee"],
