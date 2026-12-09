@@ -1,0 +1,40 @@
+name: ADI WATER LEAK FINDER - V8.43 Circular AOI and Radiometry Audit
+on:
+  push:
+    branches:
+      - water-leak-v843-circular-aoi-radiometry-audit
+    paths:
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - ".github/workflows/water-leak-v843-circular-aoi-radiometry-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  circular-aoi-radiometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated V8.43 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v843-circular-aoi-radiometry-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install raster dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy pyproj
+      - name: Build circular AOI stack and audit radiometry
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v843-circular-radiometry.log
+      - name: Upload GeoTIFF and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v843-abobo-circular-radiometry
+          path: |
+            v843-abobo-sentinel1-circular-stack.tif
+            v843-abobo-circular-radiometry-report.json
+            v843-circular-radiometry.log
+          if-no-files-found: warn
+          retention-days: 30
