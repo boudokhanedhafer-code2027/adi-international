@@ -1,0 +1,39 @@
+name: ADI WATER LEAK FINDER - V8.31 Ivorian Geodetic Control Catalog Audit
+run-name: V8.31 read-only RGCI and BNETD-CIGN catalog discovery
+on:
+  push:
+    branches:
+      - water-leak-v831-ivorian-geodetic-control-catalog-audit
+    paths:
+      - "tests/water-leak-v831-ivorian-geodetic-control-catalog-audit.py"
+      - ".github/workflows/water-leak-v831-ivorian-geodetic-control-catalog-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ivorian-geodetic-catalog-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v831-ivorian-geodetic-control-catalog-audit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile audit
+        run: python -m py_compile tests/water-leak-v831-ivorian-geodetic-control-catalog-audit.py
+      - name: Discover RGCI catalog and query Abobo screening envelope
+        run: |
+          set -o pipefail
+          python tests/water-leak-v831-ivorian-geodetic-control-catalog-audit.py 2>&1 | tee v831-ivorian-geodetic-control-catalog-audit.log
+      - name: Upload V8.31 evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: v831-ivorian-geodetic-control-catalog-audit-${{ github.run_id }}
+          path: |
+            v831-ivorian-geodetic-control-catalog-audit.json
+            v831-ivorian-geodetic-control-catalog-audit.log
+          if-no-files-found: warn
+          retention-days: 90
