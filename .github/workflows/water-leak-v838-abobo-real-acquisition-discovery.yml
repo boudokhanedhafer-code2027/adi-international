@@ -1,0 +1,37 @@
+name: ADI WATER LEAK FINDER - V8.38 Abobo Real Acquisition Discovery
+on:
+  push:
+    branches:
+      - water-leak-v838-abobo-real-acquisition-discovery
+    paths:
+      - "tests/water-leak-v838-abobo-real-acquisition-discovery.py"
+      - ".github/workflows/water-leak-v838-abobo-real-acquisition-discovery.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abobo-stac-discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated V8.38 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v838-abobo-real-acquisition-discovery
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Query real Microsoft Planetary Computer STAC acquisitions
+        run: |
+          set -o pipefail
+          python tests/water-leak-v838-abobo-real-acquisition-discovery.py 2>&1 | tee v838-stac-discovery.log
+      - name: Upload real acquisition inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: v838-abobo-real-stac-inventory
+          path: |
+            v838-abobo-stac-inventory.json
+            v838-stac-discovery.log
+          if-no-files-found: error
+          retention-days: 30
