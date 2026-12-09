@@ -1,0 +1,49 @@
+name: ADI WATER LEAK FINDER - V8.74 Field Map Interface QA
+on:
+  push:
+    branches: [water-leak-v874-field-map-interface]
+    paths:
+      - "water-leak-finder/interface-v874/**"
+      - ".github/workflows/water-leak-v874-field-map-interface.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interface-static-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v874-field-map-interface
+      - name: Validate isolated mobile map interface
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("water-leak-finder/interface-v874/index.html")
+          s = p.read_text(encoding="utf-8")
+          checks = {
+            "responsive viewport": 'name="viewport"' in s,
+            "Leaflet map": 'id="map"' in s and "L.map(" in s,
+            "GeoJSON import": 'id="geoFile"' in s and "loadGeoJSON" in s,
+            "CSV export": 'id="exportCsv"' in s,
+            "candidate search": 'id="search"' in s,
+            "optical filter": 'id="optical"' in s,
+            "radar filter": 'id="radar"' in s,
+            "provisional GPS warning": "Position raster provisoire" in s and "GPS certifiés" in s,
+            "no leak claim": "Aucune fuite confirmée" in s,
+            "no confidence invention": "Non calculable" in s,
+            "mobile responsive CSS": "@media(max-width:850px)" in s,
+          }
+          ids = re.findall(r'"(ADI-SUS-\d{4})"', s)
+          checks["11 candidate IDs embedded"] = len(set(ids)) >= 11
+          for label, ok in checks.items():
+            print(("PASS" if ok else "FAIL") + " - " + label)
+          if not all(checks.values()):
+            raise SystemExit("V8.74 interface QA failed")
+          print("V874_INTERFACE_STATIC_QA_COMPLETE")
+          PY
+      - name: Confirm no production deployment workflow
+        run: |
+          ! grep -R -E "netlify deploy|wrangler pages deploy|gh-pages|peaceiris/actions-gh-pages" water-leak-finder/interface-v874
+# Isolated interface QA only. No merge, no production deployment, no commerce-site changes.
