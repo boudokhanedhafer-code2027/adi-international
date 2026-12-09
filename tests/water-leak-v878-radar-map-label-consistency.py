@@ -89,3 +89,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Trigger isolated V8.78 CI after workflow registration.
