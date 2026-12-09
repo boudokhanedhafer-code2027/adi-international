@@ -105,6 +105,29 @@ def search_target(target):
     rows = [compact_item(x) for x in features]
     result["items"] = rows
     result["same_date_items_found"] = bool(rows)
+    # RTC item IDs replace the source GRD checksum suffix with "_rtc".
+    # Compare the stable acquisition identity prefix (platform, mode, product,
+    # polarization mode, start/stop timestamps, absolute orbit, datatake ID)
+    # and independently confirm matching metadata fields.
+    expected_parts = target["expected_product_id"].split("_")
+    expected_identity = "_".join(expected_parts[:8]) if len(expected_parts) >= 8 else ""
+    identity_matches = []
+    for row in rows:
+        item_parts = (row.get("id") or "").split("_")
+        item_identity = "_".join(item_parts[:8]) if len(item_parts) >= 8 else ""
+        metadata_identity_ok = (
+            row.get("datetime", "").startswith(target["date"])
+            and row.get("platform") == "sentinel-1c"
+            and row.get("orbit_state") == "descending"
+            and row.get("relative_orbit") == 37
+            and row.get("instrument_mode") == "IW"
+            and row.get("product_type") == "GRD"
+            and set(row.get("polarizations") or []) == {"VV", "VH"}
+        )
+        if expected_identity and item_identity == expected_identity and metadata_identity_ok:
+            identity_matches.append(row.get("id"))
+    result["acquisition_identity_match"] = bool(identity_matches)
+    result["matching_rtc_item_ids"] = identity_matches
     result["exact_product_id_match"] = any(
         (x.get("id") or "").casefold() == target["expected_product_id"].casefold()
         for x in rows
@@ -162,17 +185,21 @@ def main():
             })
     successful_queries = sum(x.get("http_status") == 200 for x in report["target_acquisitions"])
     exact_matches = sum(bool(x.get("exact_product_id_match")) for x in report["target_acquisitions"])
+    identity_matches = sum(bool(x.get("acquisition_identity_match")) for x in report["target_acquisitions"])
     date_hits = sum(bool(x.get("same_date_items_found")) for x in report["target_acquisitions"])
     report["summary"] = {
         "target_queries": len(TARGETS),
         "successful_http_queries": successful_queries,
         "target_dates_with_items": date_hits,
         "exact_product_id_matches": exact_matches,
+        "acquisition_identity_matches": identity_matches,
         "all_target_queries_completed": successful_queries == len(TARGETS),
         "scene_specific_scientific_validation_certified": False,
     }
     if successful_queries != len(TARGETS):
         report["decision"] = "STAC_QUERY_INCOMPLETE_REVIEW_REQUIRED"
+    elif identity_matches == len(TARGETS):
+        report["decision"] = "BOTH_TARGET_ACQUISITIONS_IDENTIFIED_METADATA_ONLY_RASTER_QA_REQUIRED"
     elif exact_matches == len(TARGETS):
         report["decision"] = "BOTH_EXACT_PRODUCTS_FOUND_METADATA_ONLY_RASTER_QA_REQUIRED"
     elif date_hits:
@@ -186,6 +213,8 @@ def main():
                       "targets": [{"label": x.get("label"), "http_status": x.get("http_status"),
                                    "same_date_items_found": x.get("same_date_items_found"),
                                    "exact_product_id_match": x.get("exact_product_id_match"),
+                                   "acquisition_identity_match": x.get("acquisition_identity_match"),
+                                   "matching_rtc_item_ids": x.get("matching_rtc_item_ids"),
                                    "query_error": x.get("query_error")} for x in report["target_acquisitions"]],
                       "report_sha256_before_hash_field": report["report_sha256_before_hash_field"]},
                      indent=2, ensure_ascii=False))
