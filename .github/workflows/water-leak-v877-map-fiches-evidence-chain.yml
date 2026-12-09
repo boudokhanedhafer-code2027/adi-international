@@ -1,0 +1,88 @@
+name: ADI WATER LEAK FINDER - V8.77 Map, Fiches and Evidence Chain
+
+on:
+  push:
+    branches:
+      - water-leak-v877-map-fiches-evidence-chain
+    paths:
+      - ".github/workflows/water-leak-v877-map-fiches-evidence-chain.yml"
+      - "tests/water-leak-v843-circular-aoi-radiometry-audit.py"
+      - "tests/water-leak-v845-real-abobo-exploratory-change-detection.py"
+      - "tests/water-leak-v847-exploratory-map-and-candidate-fiches.py"
+      - "tests/water-leak-v848-map-fiches-content-audit.py"
+      - "tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py"
+      - "tests/water-leak-v866-evidence-confidence-scoring.py"
+      - "tests/water-leak-v867-independent-evidence-readiness.py"
+      - "tests/water-leak-v868-sentinel1-radar-map-labels.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  map-fiches-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout isolated V8.77 branch
+        uses: actions/checkout@v4
+        with:
+          ref: water-leak-v877-map-fiches-evidence-chain
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install geospatial dependencies
+        run: python -m pip install --disable-pip-version-check rasterio numpy scipy pyproj requests shapely
+
+      - name: Rebuild Abobo source evidence
+        run: |
+          set -o pipefail
+          python tests/water-leak-v843-circular-aoi-radiometry-audit.py 2>&1 | tee v877-v843.log
+          python tests/water-leak-v845-real-abobo-exploratory-change-detection.py 2>&1 | tee v877-v845.log
+
+      - name: Build exploratory map and candidate fiches
+        run: |
+          set -o pipefail
+          python tests/water-leak-v847-exploratory-map-and-candidate-fiches.py 2>&1 | tee v877-v847.log
+          python tests/water-leak-v848-map-fiches-content-audit.py 2>&1 | tee v877-v848.log
+
+      - name: Build evidence-gated cause and confidence registers
+        run: |
+          set -o pipefail
+          python tests/water-leak-v865-buried-utility-cause-hypothesis-screen.py 2>&1 | tee v877-v865.log
+          python tests/water-leak-v866-evidence-confidence-scoring.py 2>&1 | tee v877-v866.log
+          python tests/water-leak-v867-independent-evidence-readiness.py 2>&1 | tee v877-v867.log
+          python tests/water-leak-v868-sentinel1-radar-map-labels.py 2>&1 | tee v877-v868.log
+
+      - name: Upload map, fiches and evidence register
+        uses: actions/upload-artifact@v4
+        with:
+          name: v877-map-fiches-evidence-chain
+          path: |
+            v843-abobo-circular-radiometry-report.json
+            v845-abobo-exploratory-change-report.json
+            v845-abobo-exploratory-anomalies.geojson
+            v845-abobo-exploratory-anomalies.csv
+            v847-abobo-candidate-map.html
+            v847-abobo-candidate-map.kml
+            v847-candidate-map-manifest.json
+            v847-candidate-fiches/
+            v848-map-fiches-content-audit.json
+            v865-*.json
+            v865-*.geojson
+            v865-*.csv
+            v866-*.json
+            v866-*.geojson
+            v866-*.csv
+            v867-*.json
+            v867-*.geojson
+            v867-*.csv
+            v868-*.json
+            v868-*.geojson
+            v868-*.csv
+            v877-*.log
+          if-no-files-found: error
+          retention-days: 30
