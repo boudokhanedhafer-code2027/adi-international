@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   pnsfr-target-pages-ocr-audit:
     runs-on: ubuntu-latest
