@@ -1,0 +1,38 @@
+name: ADI WATER LEAK FINDER - V8.39 Sentinel-1 Real Raster Grid Validation
+on:
+  push:
+    branches:
+      - water-leak-v839-sentinel1-raster-grid-validation
+    paths:
+      - "tests/water-leak-v839-sentinel1-raster-grid-validation.py"
+      - ".github/workflows/water-leak-v839-sentinel1-raster-grid-validation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sentinel1-raster-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: water-leak-v839-sentinel1-raster-grid-validation
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install raster reader
+        run: python -m pip install --disable-pip-version-check rasterio
+      - name: Inspect real Sentinel-1 RTC VV/VH rasters
+        run: |
+          set -o pipefail
+          python tests/water-leak-v839-sentinel1-raster-grid-validation.py 2>&1 | tee v839-raster-validation.log
+      - name: Upload raster validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v839-sentinel1-raster-validation
+          path: |
+            v839-sentinel1-raster-validation.json
+            v839-raster-validation.log
+          if-no-files-found: error
+          retention-days: 30
