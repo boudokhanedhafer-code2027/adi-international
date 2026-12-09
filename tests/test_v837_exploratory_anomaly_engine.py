@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """V8.37 deterministic tests. Synthetic fixture is never reported as Abobo data."""
+# Re-run trigger: verify the preserved engine after repository state reconciliation.
 import numpy as np
 from affine import Affine
 from rasterio.crs import CRS
