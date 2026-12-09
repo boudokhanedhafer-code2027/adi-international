@@ -124,3 +124,5 @@ def main():
       "candidate_count":count,"calibration_certified":False,"leaks_confirmed":0},indent=2))
 
 if __name__=="__main__":main()
+
+# Trigger V8.52 after workflow registration.
