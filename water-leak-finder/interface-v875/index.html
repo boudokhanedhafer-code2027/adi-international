@@ -84,7 +84,7 @@ function fmt(v){return Number(v).toFixed(4)}
 function setText(el,value){el.textContent=String(value)}
 function addKV(parent,label,value){const cell=document.createElement("div"),small=document.createElement("small"),bold=document.createElement("b");small.textContent=label;bold.textContent=String(value);cell.append(small,bold);parent.append(cell)}
 function render(){
-const term=document.getElementById("search").value.toLowerCase(), min=Number(document.getElementById("optical").value), dir=document.getElementById("radar").value;
+const term=document.getElementById("search").value.toLowerCase(), opticalValue=document.getElementById("optical").value, min=opticalValue==="all"?0:Number(opticalValue), dir=document.getElementById("radar").value;
 const visible=candidates.filter(c=>c.id.toLowerCase().includes(term)&&(min===0||c.optical>=min)&&(dir==="all"||(dir==="negative"?c.vv<0:c.vv>=0)));
 setText(document.getElementById("nCandidates"),candidates.length);
 setText(document.getElementById("nOptical"),candidates.reduce((n,c)=>n+c.optical,0)+" échantillons");
