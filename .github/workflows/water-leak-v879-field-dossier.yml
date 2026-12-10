@@ -1,4 +1,4 @@
-name: ADI WATER LEAK FINDER - V8.80 Geographic Field Visit Map
+name: ADI WATER LEAK FINDER - V8.81 Geographic Field Visit Map
 on:
   push:
     branches: [water-leak-v879-field-verification-dossier]
@@ -14,8 +14,8 @@ jobs:
   validate-and-build-field-map:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Validate V8.79 field dossier
@@ -23,9 +23,9 @@ jobs:
       - name: Build and validate V8.80 geographic visit map
         run: python tests/test_v880_field_visit_map.py
       - name: Upload field map and visit exports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: v880-geographic-field-visit-map
+          name: v881-geographic-field-visit-map
           path: |
             field-verification/v879-field-dossier.json
             field-verification/README.md
