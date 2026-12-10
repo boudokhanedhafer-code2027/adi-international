@@ -86,7 +86,7 @@ display:flex;align-items:center;justify-content:center;font-weight:bold;box-shad
 </style></head><body><header><h2>ADI WATER LEAK FINDER — Carte des visites terrain</h2>
 <div>V8.80 • 11 points • Abobo • {LABEL}</div>
 <div class="warning">Points de repérage provisoires issus du raster : GPS non certifié, aucune fuite confirmée. L'ordre numéroté est une proposition de proximité à vol d'oiseau, pas un itinéraire routier.</div></header>
-<div id="map"></div><section class="note"><h3>Ordre indicatif des visites</h3>
+<div id="map"></div><section class="note"><p><a href="v882-field-team-quicklist.csv" download>Télécharger la liste terrain consolidée (CSV)</a></p><h3>Ordre indicatif des visites</h3>
 <table><thead><tr><th>Ordre</th><th>ID</th><th>Latitude</th><th>Longitude</th><th>VV Δ dB</th><th>VH Δ dB</th><th>Statut</th></tr></thead><tbody>
 {''.join(f'<tr><td>{m["order"]:02d}</td><td>{m["id"]}</td><td>{m["lat"]:.7f}</td><td>{m["lon"]:.7f}</td><td>{m["vv"]:.2f}</td><td>{m["vh"]:.2f}</td><td>À vérifier</td></tr>' for m in markers)}
 </tbody></table><p>Acquisition A : 2026-12-05 06:02 UTC • Acquisition B : 2026-11-23 06:02 UTC.</p>
@@ -103,3 +103,18 @@ if(bounds.length)map.fitBounds(bounds,{{padding:[24,24]}});
 </script></body></html>'''
 (OUT/"v880-field-visit-map.html").write_text(maphtml,encoding="utf-8")
 print(f"Generated {len(features)} mapped points and {len(ordered)} visit sequence entries.")
+
+# V8.82 — one-page field-team quick list (same provisional source points; no new coordinates).
+import csv
+with (OUT / "v882-field-team-quicklist.csv").open("w", newline="", encoding="utf-8-sig") as handle:
+    writer = csv.writer(handle, delimiter=";")
+    writer.writerow(["ordre_visite_indicatif", "identifiant", "latitude_provisoire", "longitude_provisoire",
+                     "delta_VV_dB", "delta_VH_dB", "nombre_pixels", "surface_approximative_m2",
+                     "statut_position", "statut_fuite", "statut_terrain", "qualification"])
+    for f in features:
+        p = f["properties"]
+        lon, lat = f["geometry"]["coordinates"]
+        writer.writerow([p["visit_order"], p["id"], f"{lat:.7f}", f"{lon:.7f}",
+                         f"{p['vv_delta_db_median']:.3f}", f"{p['vh_delta_db_median']:.3f}",
+                         p["pixel_count"], p["area_m2_approx"], "PROVISOIRE_NON_CERTIFIE",
+                         "NON_CONFIRMEE", "A_VISITER", LABEL])
