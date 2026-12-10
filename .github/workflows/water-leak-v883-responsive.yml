@@ -1,7 +1,7 @@
-name: ADI WATER LEAK FINDER - V8.83 Responsive Dashboard Tests
+name: ADI WATER LEAK FINDER - V8.84 Field Report Exchange Tests
 on:
   push:
-    branches: [water-leak-v883-independent-dashboard]
+    branches: [water-leak-v884-field-report-exchange]
     paths:
       - 'water-leak-finder-v883/**'
       - 'field-verification/v879-field-dossier.json'
@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 jobs:
-  desktop-mobile-tests:
+  desktop-mobile-and-exchange-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -23,12 +23,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Run desktop and mobile interface tests
+      - name: Run desktop, mobile and field report exchange tests
         run: python tests/test_v883_independent_dashboard.py
       - name: Upload desktop and mobile screenshots
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: v883-desktop-mobile-screenshots
-          path: /tmp/v883-*.png
+          name: v884-field-report-exchange-screenshots
+          path: /tmp/v884-*.png
           if-no-files-found: ignore
