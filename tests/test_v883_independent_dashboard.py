@@ -13,7 +13,7 @@ class ResponsiveDashboard(unittest.TestCase):
  def test_desktop_data_and_search(self):
   page=self.browser.new_page(viewport={"width":1440,"height":1000});page.goto("http://127.0.0.1:8765/water-leak-finder-v883/",wait_until="networkidle")
   page.locator("#load-state").wait_for();self.assertIn("11 points",page.locator("#load-state").inner_text());self.assertEqual(page.locator(".candidate").count(),11)
-  page.locator("#search").fill("ADI-SUS-0003");self.assertEqual(page.locator(".candidate").count(),1);self.assertIn("ADI-SUS-0003",page.locator("#detail-title").inner_text())
+  page.locator("#search").fill("ADI-SUS-0003");self.assertEqual(page.locator(".candidate").count(),1);page.locator(".candidate").click();self.assertIn("ADI-SUS-0003",page.locator("#detail-title").inner_text())
   page.screenshot(path="/tmp/v883-desktop.png",full_page=True);page.close()
  def test_mobile_no_horizontal_overflow_and_draft(self):
   page=self.browser.new_page(viewport={"width":390,"height":844},is_mobile=True);page.goto("http://127.0.0.1:8765/water-leak-finder-v883/",wait_until="networkidle")
