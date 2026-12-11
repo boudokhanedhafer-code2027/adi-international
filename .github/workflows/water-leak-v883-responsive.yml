@@ -1,11 +1,13 @@
 name: ADI WATER LEAK FINDER - V8.85 Android Field Fix Tests
 on:
   push:
-    branches: [water-leak-v884-field-report-exchange, water-leak-v885-android-field-fixes]
+    branches: [water-leak-v884-field-report-exchange, water-leak-v885-android-field-fixes, water-leak-v886-personal-pwa]
     paths:
       - 'water-leak-finder-v883/**'
       - 'water-leak-finder-v884-android/**'
       - 'tests/test_v885_android_dashboard.py'
+      - 'tests/test_v886_pwa.py'
+      - 'water-leak-finder-v886-pwa/**'
       - 'field-verification/v879-field-dossier.json'
       - 'tests/test_v883_independent_dashboard.py'
       - '.github/workflows/water-leak-v883-responsive.yml'
@@ -29,6 +31,8 @@ jobs:
         run: python tests/test_v883_independent_dashboard.py
       - name: Run V8.85 Android field dashboard tests
         run: python tests/test_v885_android_dashboard.py
+      - name: Run V8.86 personal PWA package tests
+        run: python tests/test_v886_pwa.py
       - name: Upload desktop and mobile screenshots
         if: always()
         uses: actions/upload-artifact@v6
