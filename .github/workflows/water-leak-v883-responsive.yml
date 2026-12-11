@@ -1,9 +1,11 @@
-name: ADI WATER LEAK FINDER - V8.84 Field Report Exchange Tests
+name: ADI WATER LEAK FINDER - V8.85 Android Field Fix Tests
 on:
   push:
-    branches: [water-leak-v884-field-report-exchange]
+    branches: [water-leak-v884-field-report-exchange, water-leak-v885-android-field-fixes]
     paths:
       - 'water-leak-finder-v883/**'
+      - 'water-leak-finder-v884-android/**'
+      - 'tests/test_v885_android_dashboard.py'
       - 'field-verification/v879-field-dossier.json'
       - 'tests/test_v883_independent_dashboard.py'
       - '.github/workflows/water-leak-v883-responsive.yml'
@@ -23,8 +25,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Run desktop, mobile and field report exchange tests
+      - name: Run V8.83 desktop, mobile and exchange regression tests
         run: python tests/test_v883_independent_dashboard.py
+      - name: Run V8.85 Android field dashboard tests
+        run: python tests/test_v885_android_dashboard.py
       - name: Upload desktop and mobile screenshots
         if: always()
         uses: actions/upload-artifact@v6
