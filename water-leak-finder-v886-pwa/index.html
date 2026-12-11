@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123047">
+<meta name="description" content="ADI WATER LEAK FINDER — outil personnel de préparation des vérifications terrain.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>ADI WATER LEAK FINDER — V8.86</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#123047;font-family:system-ui,sans-serif}body{display:flex;flex-direction:column}.bar{flex:0 0 auto;min-height:42px;padding:8px 12px;color:#fff;background:#123047;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}.bar strong{font-size:13px}.bar span{opacity:.8}iframe{display:block;border:0;width:100%;height:calc(100dvh - 42px);background:#f3f6f8;flex:1 1 auto}
+</style>
+</head>
+<body>
+<div class="bar"><strong>ADI WATER LEAK FINDER</strong><span>V8.86 • espace personnel</span></div>
+<iframe title="ADI WATER LEAK FINDER — tableau de bord terrain" src="../water-leak-finder-v884-android/index.html" allow="geolocation"></iframe>
+<script>
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+}
+</script>
+</body>
+</html>
