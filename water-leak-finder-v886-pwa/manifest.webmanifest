@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "ADI WATER LEAK FINDER",
+  "short_name": "ADI WLF",
+  "description": "Présélection de points provisoires et comptes rendus de vérification terrain.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3f6f8",
+  "theme_color": "#123047",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
