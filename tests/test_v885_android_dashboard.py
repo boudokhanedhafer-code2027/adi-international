@@ -27,7 +27,7 @@ def main():
                 page.wait_for_function("document.querySelector('#total')?.textContent === '11'")
                 assert page.locator("#list .candidate").count() == 11
                 assert page.locator("#detail-title").inner_text().startswith("Fiche ADI-SUS-")
-                assert page.locator("header span").inner_text() == "Version autonome Android"
+                assert page.get_by_text("Version autonome Android", exact=True).count() == 1
 
                 # A single coordinate must be rejected.
                 page.locator("#lat").fill("5.41")
